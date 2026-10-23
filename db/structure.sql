@@ -15615,6 +15615,7 @@ CREATE TABLE audit_events_instance_streaming_event_type_filters (
     updated_at timestamp with time zone NOT NULL,
     external_streaming_destination_id bigint NOT NULL,
     audit_event_type text NOT NULL,
+    kind smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_4a5e8e01b5 CHECK ((char_length(audit_event_type) <= 255))
 );
 
