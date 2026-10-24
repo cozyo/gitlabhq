@@ -9980,6 +9980,11 @@
     "acceptsFormat": true
   },
   {
+    "template": "/api/:version/internal/orbit/instance",
+    "example": "/api/v4/internal/orbit/instance",
+    "acceptsFormat": true
+  },
+  {
     "template": "/api/:version/internal/orbit/project/:project_id/info",
     "example": "/api/v4/internal/orbit/project/foo/info",
     "acceptsFormat": true,
