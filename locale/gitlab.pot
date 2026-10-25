@@ -59159,6 +59159,9 @@ msgid_plural "Orbit|%{name} +%{count} more"
 msgstr[0] ""
 msgstr[1] ""
 
+msgid "Orbit|%{name} is selected."
+msgstr ""
+
 msgid "Orbit|%{referenceStart}Full GQL reference%{referenceEnd} · based on %{cypherStart}openCypher 9%{cypherEnd}"
 msgstr ""
 
@@ -59437,9 +59440,6 @@ msgstr ""
 msgid "Orbit|Count, or use sum, avg, min, and max. The other columns become groups."
 msgstr ""
 
-msgid "Orbit|Counts are not available for your groups."
-msgstr ""
-
 msgid "Orbit|Counts are not available right now. Try again later."
 msgstr ""
 
@@ -59657,6 +59657,9 @@ msgid "Orbit|GitLab Orbit keeps indexing your groups, and GitLab Orbit queries a
 msgstr ""
 
 msgid "Orbit|GitLab Orbit keeps indexing your groups. GitLab Orbit queries are paused. Ask your administrator, or contact sales."
+msgstr ""
+
+msgid "Orbit|GitLab Orbit map"
 msgstr ""
 
 msgid "Orbit|GitLab Orbit queries are paused for groups whose trial ended. Contact sales to keep using GitLab Orbit."
@@ -60155,6 +60158,11 @@ msgstr ""
 msgid "Orbit|The query ran. Nothing in the data you can see matches it."
 msgstr ""
 
+msgid "Orbit|The query returned %{count} row."
+msgid_plural "Orbit|The query returned %{count} rows."
+msgstr[0] ""
+msgstr[1] ""
+
 msgid "Orbit|The request did not reach GitLab. Check your connection and try again."
 msgstr ""
 
@@ -60357,6 +60365,9 @@ msgid "Orbit|Use GitLab Orbit in GitLab Duo, in your own agents, or both."
 msgstr ""
 
 msgid "Orbit|Use GitLab Orbit with your own agents"
+msgstr ""
+
+msgid "Orbit|Use the arrow keys to select a node, Enter to load its connections, and Escape to clear the selection."
 msgstr ""
 
 msgid "Orbit|Use the default query"

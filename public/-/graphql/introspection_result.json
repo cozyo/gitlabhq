@@ -305147,6 +305147,18 @@
               "deprecationReason": null
             },
             {
+              "name": "lastCompletedAt",
+              "description": "Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. Introduced in GitLab 19.6: Status: Experiment.",
+              "args": [],
+              "type": {
+                "kind": "SCALAR",
+                "name": "Time",
+                "ofType": null
+              },
+              "isDeprecated": true,
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+            },
+            {
               "name": "projects",
               "description": "Indexing progress of the projects in the group or project.",
               "args": [],
@@ -305834,7 +305846,7 @@
             },
             {
               "name": "itemCounts",
-              "description": "Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for only one group or project in any single request.",
+              "description": "Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for at most 100 groups or projects in any single request.",
               "args": [],
               "type": {
                 "kind": "OBJECT",

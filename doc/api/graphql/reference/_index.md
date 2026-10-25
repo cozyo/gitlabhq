@@ -56745,6 +56745,7 @@ Fields:
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | <a id="orbitindexing-areas"></a>`areas` | [`[OrbitIndexingArea!]`](#orbitindexingarea) | Indexing state of each area. |
+| <a id="orbitindexing-lastcompletedat"></a>`lastCompletedAt` {{< icon name="warning-solid" >}} | [`Time`](#time) | Introduced in GitLab 19.6. Status: Experiment. Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. |
 | <a id="orbitindexing-projects"></a>`projects` | [`OrbitIndexingProjects`](#orbitindexingprojects) | Indexing progress of the projects in the group or project. |
 | <a id="orbitindexing-state"></a>`state` | [`OrbitIndexingState`](#orbitindexingstate) | Indexing state of the group or project. |
 
@@ -56864,7 +56865,7 @@ Fields:
 | <a id="orbitnamespace-enabledat"></a>`enabledAt` {{< icon name="warning-solid" >}} | [`Time`](#time) | Introduced in GitLab 19.5. Status: Experiment. Timestamp when Orbit was turned on for the top-level group of the group. Null for projects, when Orbit is off, and when Orbit is not available to the current user. |
 | <a id="orbitnamespace-indexing"></a>`indexing` {{< icon name="warning-solid" >}} | [`OrbitIndexing`](#orbitindexing) | Introduced in GitLab 19.6. Status: Experiment. Indexing state of the group or project. Null when Orbit is not available to the current user. |
 | <a id="orbitnamespace-indexingstatus"></a>`indexingStatus` | [`OrbitIndexingStatus`](#orbitindexingstatus) | Indexing status of the group or project. Null when Orbit is not available to the current user. |
-| <a id="orbitnamespace-itemcounts"></a>`itemCounts` | [`OrbitItemCounts`](#orbititemcounts) | Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for only one group or project in any single request. |
+| <a id="orbitnamespace-itemcounts"></a>`itemCounts` | [`OrbitItemCounts`](#orbititemcounts) | Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for at most 100 groups or projects in any single request. |
 | <a id="orbitnamespace-trial"></a>`trial` {{< icon name="warning-solid" >}} | [`OrbitTrial`](#orbittrial) | Introduced in GitLab 19.6. Status: Experiment. Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
 
 ### `OrbitSchema`
