@@ -57011,7 +57011,7 @@ Fields:
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | <a id="orbittrialcredits-remaining"></a>`remaining` {{< icon name="warning-solid" >}} | [`Float`](#float) | Introduced in GitLab 19.5. Status: Experiment. Number of trial credits remaining. |
-| <a id="orbittrialcredits-total"></a>`total` {{< icon name="warning-solid" >}} | [`Float`](#float) | Introduced in GitLab 19.5. Status: Experiment. Number of credits the trial started with. |
+| <a id="orbittrialcredits-total"></a>`total` {{< icon name="warning-solid" >}} | [`Float`](#float) | Introduced in GitLab 19.5. Status: Experiment. Total number of credits granted to the trial. |
 
 ### `OrbitTrialOffer`
 

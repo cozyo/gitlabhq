@@ -307269,7 +307269,7 @@
             },
             {
               "name": "total",
-              "description": "Number of credits the trial started with. Introduced in GitLab 19.5: Status: Experiment.",
+              "description": "Total number of credits granted to the trial. Introduced in GitLab 19.5: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",

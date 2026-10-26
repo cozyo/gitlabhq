@@ -14339,7 +14339,7 @@ Credits of an Orbit trial.
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | `remaining` | [`Float`](scalars.md#float) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Number of trial credits remaining. |
-| `total` | [`Float`](scalars.md#float) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Number of credits the trial started with. |
+| `total` | [`Float`](scalars.md#float) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Total number of credits granted to the trial. |
 
 ## `OrbitTrialOffer`
 
