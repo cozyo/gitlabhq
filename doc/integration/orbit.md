@@ -71,7 +71,7 @@ To keep using Orbit, contact sales.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) in GitLab 19.6 behind feature flags named `orbit_trial` and `orbit_promo_access_gate`, disabled by default.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) in GitLab 19.4 behind feature flags named `orbit_trial` and `orbit_promo_access_gate`, disabled by default.
 
 {{< /history >}}
 
@@ -117,7 +117,7 @@ To run Orbit queries again, contact sales.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1364) in GitLab 19.6.
+- [Introduced](https://gitlab.com/gitlab-org/orbit/knowledge-graph/-/work_items/1364) in GitLab 19.4.
 
 {{< /history >}}
 

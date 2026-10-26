@@ -1182,6 +1182,7 @@ Core Agent available for GitLab features.
 | `description` | [`String!`](scalars.md#string) | Description of the agent. |
 | `flowConfig` | [`AiFoundationalChatAgentFlowConfig`](#aifoundationalchatagentflowconfig) | Flow versioning parameters used when starting a workflow for this agent. Null for agents that resolve versioning elsewhere (e.g. AI Catalog-backed agents). |
 | `id` | [`AiFoundationalChatAgentID!`](scalars.md#aifoundationalchatagentid) | Global ID of the foundational chat agent. |
+| `itemType` | [`AiCatalogItemType!`](enums.md#aicatalogitemtype) | Type of the agent. |
 | `name` | [`String!`](scalars.md#string) | Name of the agent. |
 | `reference` | [`String!`](scalars.md#string) | Reference ID of the agent. |
 | `referenceWithVersion` | [`String`](scalars.md#string) | Versioned reference of the agent. |
@@ -1339,8 +1340,10 @@ AI agent tool usage aggregated for the AI governance dashboard.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
+| `actionType` | [`AiToolActionType`](enums.md#aitoolactiontype) | Action type of the tool. Null when it is not known. |
 | `count` | [`Int!`](scalars.md#int) | Number of tool invocations in the selected timeframe. |
-| `toolName` | [`String!`](scalars.md#string) | Name of the tool. |
+| `title` | [`String!`](scalars.md#string) | Display name of the tool, as shown on the Tool management tab. Same as `toolName` when no rule governs the tool. |
+| `toolName` | [`String!`](scalars.md#string) | Name of the tool rule that governs the tool, or the name recorded in the audit event when no rule governs it. |
 
 ## `AiGovernanceToolCallsByRisk`
 
@@ -10493,9 +10496,9 @@ GPG signature for a signed commit.
 | `milestones` | [`MilestoneConnection`](#milestoneconnection) | Milestones of the group. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. <br><br> <strong>Arguments for `milestones`:</strong> <dl><dt>`containingDate` ([`Time`](scalars.md#time))</dt><dd>Date the milestone contains.</dd><dt>`ids` ([`[ID!]`](scalars.md#id))</dt><dd>Array of global milestone IDs, e.g., `"gid://gitlab/Milestone/1"`.</dd><dt>`includeAncestors` ([`Boolean`](scalars.md#boolean))</dt><dd>Include milestones from all parent groups.</dd><dt>`includeDescendants` ([`Boolean`](scalars.md#boolean))</dt><dd>Include milestones from all subgroups and subprojects.</dd><dt>`searchTitle` ([`String`](scalars.md#string))</dt><dd>Search string for the title.</dd><dt>`sort` ([`MilestoneSort`](enums.md#milestonesort))</dt><dd>Sort milestones by the criteria.</dd><dt>`state` ([`MilestoneStateEnum`](enums.md#milestonestateenum))</dt><dd>Filter milestones by state.</dd><dt>`timeframe` ([`Timeframe`](input_objects.md#timeframe))</dt><dd>List items overlapping the given timeframe.</dd><dt>`title` ([`String`](scalars.md#string))</dt><dd>Title of the milestone.</dd></dl> |
 | `name` | [`String`](scalars.md#string) | Name of the group. |
 | `namespaceSettings` | [`NamespaceSettings`](#namespacesettings) | Namespace settings for the namespace. |
-| `orbit` | [`OrbitNamespace`](#orbitnamespace) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit data of the group. Returns null when Orbit is not available to the current user. |
-| `orbitAccess` | [`OrbitAccess`](#orbitaccess) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit access state of the top-level group. Returns null when the user cannot read the Orbit setting of the group. This field can only be resolved for one group in any single request. |
-| `orbitTrial` | [`OrbitTrial`](#orbittrial) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit trial state of the top-level group. Returns null when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
+| `orbit` | [`OrbitNamespace`](#orbitnamespace) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit data of the group. |
+| `orbitAccess` | [`OrbitAccess`](#orbitaccess) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit access state of the top-level group. Returns null when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. |
+| `orbitTrial` | [`OrbitTrial`](#orbittrial) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit trial state of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Returns null when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
 | `organizationEditPath` | [`String`](scalars.md#string) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 17.1.<br/><br/>Path for editing group at the organization level. |
 | `organizationStateCounts` | [`OrganizationStateCounts`](#organizationstatecounts) | Counts of organizations by status for the group. <br><br> <strong>Arguments for `organizationStateCounts`:</strong> <dl><dt>`search` ([`String`](scalars.md#string))</dt><dd>Search term to find organizations with.</dd><dt>`state` ([`CustomerRelationsOrganizationState`](enums.md#customerrelationsorganizationstate))</dt><dd>State of the organizations to search for.</dd></dl> |
 | `organizations` | [`CustomerRelationsOrganizationConnection`](#customerrelationsorganizationconnection) | Find organizations of this group. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. <br><br> <strong>Arguments for `organizations`:</strong> <dl><dt>`ids` ([`[CustomerRelationsOrganizationID!]`](scalars.md#customerrelationsorganizationid))</dt><dd>Filter organizations by IDs.</dd><dt>`search` ([`String`](scalars.md#string))</dt><dd>Search term used to find organizations with.</dd><dt>`sort` ([`OrganizationSort`](enums.md#organizationsort))</dt><dd>Criteria to sort organizations by.</dd><dt>`state` ([`CustomerRelationsOrganizationState`](enums.md#customerrelationsorganizationstate))</dt><dd>State of the organization to search for.</dd></dl> |
@@ -10863,6 +10866,7 @@ Limited group data accessible to users without full group read access (e.g. non-
 | `readCycleAnalytics` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>If `true`, the user can perform `read_cycle_analytics` on this resource. |
 | `readDora4Analytics` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>If `true`, the user can perform `read_dora4_analytics` on this resource. |
 | `readGroup` | [`Boolean!`](scalars.md#boolean) | If `true`, the user can perform `read_group` on this resource. |
+| `readOrbitSetting` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>If `true`, the user can perform `read_orbit_setting` on this resource. |
 | `readOrbitTrial` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>If `true`, the user can perform `read_orbit_trial` on this resource. |
 | `readProAiAnalytics` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>If `true`, the user can perform `read_pro_ai_analytics` on this resource. |
 | `readRunnerCloudProvisioningInfo` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 18.8.<br/><br/>If `true`, the user can perform `read_runner_cloud_provisioning_info` on this resource. |
@@ -10870,6 +10874,7 @@ Limited group data accessible to users without full group read access (e.g. non-
 | `readSecurityScanProfiles` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>If `true`, the user can perform `read_security_scan_profiles` on the top-level namespace of this resource. Security scan profiles belong to the top-level namespace, so this ability is evaluated on the root ancestor rather than on this resource. |
 | `removeGroup` | [`Boolean!`](scalars.md#boolean) | If `true`, the user can perform `remove_group` on this resource. |
 | `startOrbitTrial` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>If `true`, the user can perform `start_orbit_trial` on this resource. |
+| `updateKnowledgeGraphSetting` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>If `true`, the user can perform `update_knowledge_graph_setting` on this resource. |
 | `updateSecurityScanProfiles` | [`Boolean!`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>If `true`, the user can perform `update_security_scan_profiles` on the top-level namespace of this resource. Security scan profiles belong to the top-level namespace, so this ability is evaluated on the root ancestor rather than on this resource. |
 | `viewEditPage` | [`Boolean!`](scalars.md#boolean) | If `true`, the user can perform `view_edit_page` on this resource. |
 
@@ -14016,18 +14021,58 @@ Active period time range for on-call rotation.
 | `endTime` | [`String`](scalars.md#string) | End of the rotation active period. |
 | `startTime` | [`String`](scalars.md#string) | Start of the rotation active period. |
 
+## `Orbit`
+
+Orbit data of the instance and of the groups of the current user.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `access` | [`OrbitAccess`](#orbitaccess) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Orbit access state of the instance on GitLab Self-Managed and GitLab Dedicated. Null on GitLab.com, where access is per top-level group, and for users who are not administrators. |
+| `excludedGroups` | [`GroupConnection`](#groupconnection) | Top-level groups excluded from automatic Orbit indexing. Administrators only. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. |
+| `groups` | [`GroupConnection`](#groupconnection) | Groups visible to the current user. Same arguments as `Query.groups`, plus `enabled`. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. <br><br> <strong>Arguments for `groups`:</strong> <dl><dt>`active` ([`Boolean`](scalars.md#boolean))</dt><dd>When `nil` (default value), returns all groups. When `true`, returns only groups that are not pending deletion. When `false`, only returns groups that are pending deletion.</dd><dt>`aimedForDeletion` ([`Boolean`](scalars.md#boolean))</dt><dd>Filter groups that are marked for deletion.</dd><dt>`allAvailable` ([`Boolean`](scalars.md#boolean))</dt><dd>When `true`, returns all accessible groups. When `false`, returns only groups where the user is a member. Unauthenticated requests always return all public groups. The `owned_only` argument takes precedence.</dd><dt>`enabled` ([`Boolean`](scalars.md#boolean))</dt><dd>Return only groups with Orbit turned on.</dd><dt>`ids` ([`[ID!]`](scalars.md#id))</dt><dd>Filter groups by IDs.</dd><dt>`includeSubgroups` ([`Boolean`](scalars.md#boolean))</dt><dd>Include descendant groups of the group given in `parentPath`. Ignored unless `parentPath` is also provided.</dd><dt>`markedForDeletionOn` ([`Date`](scalars.md#date))</dt><dd>Date when the group was marked for deletion.</dd><dt>`not` ([`BaseGroupsResolverNegatedParams`](input_objects.md#basegroupsresolvernegatedparams))</dt><dd>List of negated arguments. Warning: this argument is experimental and a subject to change in future.</dd><dt>`ownedOnly` ([`Boolean`](scalars.md#boolean))</dt><dd>Only include groups where the current user has an owner role.</dd><dt>`parentPath` ([`ID`](scalars.md#id))</dt><dd>Full path of the parent group.</dd><dt>`search` ([`String`](scalars.md#string))</dt><dd>Search query for group name or group full path.</dd><dt>`sort` ([`String`](scalars.md#string))</dt><dd>Sort order of results. Format: `<field_name>_<sort_direction>`, for example: `id_desc` or `name_asc`. Use `similarity` to rank results by closeness to `search`. `similarity` applies only when `search` is given and results are already scoped to the current user's memberships, such as with `ownedOnly: true` or `allAvailable: false`. Filtering by `visibilityLevel` to public or internal groups only disables `similarity`, because the results are then no longer scoped by membership. Results fall back to `id_desc` when `similarity` does not apply.</dd><dt>`topLevelOnly` ([`Boolean`](scalars.md#boolean))</dt><dd>Only include top-level groups.</dd><dt>`visibilityLevel` ([`VisibilityLevelsEnum`](enums.md#visibilitylevelsenum))</dt><dd>Filter groups by visibility level.</dd></dl> |
+| `memberGroups` | [`GroupConnection`](#groupconnection) | The highest group of each group tree where the current user has at least the Reporter role. With `enabled: true`, only the groups that Orbit answers for. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. <br><br> <strong>Arguments for `memberGroups`:</strong> <dl><dt>`enabled` ([`Boolean`](scalars.md#boolean))</dt><dd>Return only groups with Orbit turned on.</dd><dt>`search` ([`String`](scalars.md#string))</dt><dd>Search query for the group name or full path.</dd></dl> |
+| `queryTemplates` | [`[OrbitQueryTemplate!]`](#orbitquerytemplate) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Named queries that Orbit defines, rendered for the current user. Returns null when the user cannot use Orbit. |
+| `schema` | [`OrbitSchema`](#orbitschema) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Node kinds and edge kinds that the current user can query in Orbit. Returns null when the user cannot use Orbit or Orbit returns no schema. |
+| `serviceStatus` | [`OrbitServiceStatus`](#orbitservicestatus) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Health of the Orbit service. Returns null when Orbit is not available on the instance or for the user. |
+
 ## `OrbitAccess`
 
-Orbit access state of a group.
+Orbit access state of a group, or of the instance on GitLab Self-Managed and GitLab Dedicated.
 
 ### Fields {.no_toc}
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | `reason` | [`OrbitAccessReason`](enums.md#orbitaccessreason) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Cause of the access state when it has more than one cause. Null when the state has a single cause. |
-| `state` | [`OrbitAccessState!`](enums.md#orbitaccessstate) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Access state of the group for Orbit. |
-| `trial` | [`OrbitTrial`](#orbittrial) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit trial of the group. Null when the group is not in the trial flow. |
+| `state` | [`OrbitAccessState!`](enums.md#orbitaccessstate) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Access state of the group or the instance for Orbit. |
+| `trial` | [`OrbitTrial`](#orbittrial) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit trial of the group or the instance. Null outside the trial flow. |
 | `turnOnDenialReason` | [`OrbitTurnOnDenialReason`](enums.md#orbitturnondenialreason) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Reason the user cannot turn Orbit on. Null when turning on is allowed or Orbit is already on. |
+
+## `OrbitIndexing`
+
+Indexing state of a group or project in Orbit.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `areas` | [`[OrbitIndexingArea!]`](#orbitindexingarea) | Indexing state of each area. |
+| `lastCompletedAt` | [`Time`](scalars.md#time) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. |
+| `projects` | [`OrbitIndexingProjects`](#orbitindexingprojects) | Indexing progress of the projects in the group or project. |
+| `state` | [`OrbitIndexingState`](enums.md#orbitindexingstate) | Indexing state of the group or project. |
+
+## `OrbitIndexingArea`
+
+Indexing state of one Orbit area.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `name` | [`String!`](scalars.md#string) | Name of the area. |
+| `state` | [`OrbitIndexingState`](enums.md#orbitindexingstate) | Indexing state of the area. |
 
 ## `OrbitIndexingDomain`
 
@@ -14050,6 +14095,8 @@ Indexing progress of the projects in a group or project.
 | ---- | ---- | ----------- |
 | `gaps` | [`Int`](scalars.md#int) | Number of projects that are not indexed. |
 | `indexed` | [`Int`](scalars.md#int) | Number of indexed projects. |
+| `notIndexed` | [`Int`](scalars.md#int) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Number of projects that are not indexed. |
+| `total` | [`Int`](scalars.md#int) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Number of projects known to Orbit. |
 | `totalKnown` | [`Int`](scalars.md#int) | Number of projects known to Orbit. |
 
 ## `OrbitIndexingStatus`
@@ -14063,6 +14110,17 @@ Indexing status of a group or project in Orbit.
 | `domains` | [`[OrbitIndexingDomain!]`](#orbitindexingdomain) | Indexing status of each domain. |
 | `phase` | [`OrbitIndexingPhase`](enums.md#orbitindexingphase) | Indexing phase of the group or project. |
 | `projects` | [`OrbitIndexingProjects`](#orbitindexingprojects) | Indexing progress of the projects in the group or project. |
+
+## `OrbitItemCountArea`
+
+Number of indexed items in one Orbit area.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `itemTypes` | [`[OrbitItemTypeCount!]`](#orbititemtypecount) | Number of indexed items of each item type in the area. |
+| `name` | [`String!`](scalars.md#string) | Name of the area. |
 
 ## `OrbitItemCountDomain`
 
@@ -14094,7 +14152,19 @@ Number of indexed items of a group or project in Orbit.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
+| `areas` | [`[OrbitItemCountArea!]`](#orbititemcountarea) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Number of indexed items in each area. |
 | `domains` | [`[OrbitItemCountDomain!]`](#orbititemcountdomain) | Number of indexed items in each domain. |
+
+## `OrbitItemTypeCount`
+
+Number of indexed items of one Orbit item type.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `count` | [`BigInt`](scalars.md#bigint) | Number of indexed items of the item type. |
+| `name` | [`String!`](scalars.md#string) | Name of the item type. |
 
 ## `OrbitNamespace`
 
@@ -14104,21 +14174,160 @@ Orbit data of a group or project.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| `enabledAt` | [`Time`](scalars.md#time) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>When Orbit was turned on for the top-level group. Null for subgroups, projects, and when Orbit is off. |
-| `indexingStatus` | [`OrbitIndexingStatus`](#orbitindexingstatus) | Indexing status of the group or project. |
-| `itemCounts` | [`OrbitItemCounts`](#orbititemcounts) | Number of indexed items in the group or project. This field can be resolved for only one group or project in any single request. |
+| `access` | [`OrbitAccess`](#orbitaccess) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Orbit access state of the top-level group. Null for subgroups, projects, and when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. |
+| `enabled` | [`Boolean`](scalars.md#boolean) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Indicates whether Orbit is turned on for the top-level group of the group. Null for projects. |
+| `enabledAt` | [`Time`](scalars.md#time) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Timestamp when Orbit was turned on for the top-level group of the group. Null for projects, when Orbit is off, and when Orbit is not available to the current user. |
+| `indexing` | [`OrbitIndexing`](#orbitindexing) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Indexing state of the group or project. Null when Orbit is not available to the current user. |
+| `indexingStatus` | [`OrbitIndexingStatus`](#orbitindexingstatus) | Indexing status of the group or project. Null when Orbit is not available to the current user. |
+| `itemCounts` | [`OrbitItemCounts`](#orbititemcounts) | Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for at most 100 groups or projects in any single request. |
+| `trial` | [`OrbitTrial`](#orbittrial) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
 
-## `OrbitTrial`
+## `OrbitQueryTemplate`
 
-Orbit trial of a top-level group, as reported by CustomersDot.
+Named query that Orbit defines, rendered for the current user.
 
 ### Fields {.no_toc}
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| `credits` | [`OrbitTrialCredits`](#orbittrialcredits) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Credits of the trial. |
+| `description` | [`String`](scalars.md#string) | Description of the query. |
+| `name` | [`String!`](scalars.md#string) | Name of the query. Run it with `POST /api/v4/orbit/query/:name`. |
+| `query` | [`String!`](scalars.md#string) | Query text: GQL, or indented JSON when GQL queries are off for the user. |
+
+## `OrbitSchema`
+
+Node kinds and edge kinds that the current user can query in Orbit.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `edges` | [`OrbitSchemaEdgeConnection!`](#orbitschemaedgeconnection) | Edge kinds. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. |
+| `nodes` | [`OrbitSchemaNodeConnection!`](#orbitschemanodeconnection) | Node kinds. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. |
+
+## `OrbitSchemaDisplay`
+
+How to draw nodes of a kind in the Orbit schema.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `color` | [`String`](scalars.md#string) | Hex color of the node kind. |
+| `size` | [`Int`](scalars.md#int) | Relative size of the node kind in a graph. |
+
+## `OrbitSchemaDomain`
+
+Domain that groups related node kinds in the Orbit schema.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `name` | [`String!`](scalars.md#string) | Name of the domain. |
+
+## `OrbitSchemaEdge`
+
+Edge kind in the Orbit schema.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `description` | [`String`](scalars.md#string) | Description of the edge kind. |
+| `endpoints` | [`OrbitSchemaEdgeEndpointConnection!`](#orbitschemaedgeendpointconnection) | Pairs of node kinds that the edge kind connects. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. |
+| `name` | [`String!`](scalars.md#string) | Name of the edge kind. Queries use it as the relationship type. |
+
+## `OrbitSchemaEdgeConnection`
+
+Paginated collection of [`OrbitSchemaEdge`](#orbitschemaedge). See [Standard connection fields](#standard-connection-fields) for the fields available on every connection.
+
+## `OrbitSchemaEdgeEndpoint`
+
+Pair of node kinds that an edge kind connects.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `source` | [`OrbitSchemaNode!`](#orbitschemanode) | Node kind at the start of the edge. |
+| `target` | [`OrbitSchemaNode!`](#orbitschemanode) | Node kind at the end of the edge. |
+
+## `OrbitSchemaEdgeEndpointConnection`
+
+Paginated collection of [`OrbitSchemaEdgeEndpoint`](#orbitschemaedgeendpoint). See [Standard connection fields](#standard-connection-fields) for the fields available on every connection.
+
+## `OrbitSchemaNode`
+
+Node kind in the Orbit schema.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `description` | [`String`](scalars.md#string) | Description of the node kind. |
+| `display` | [`OrbitSchemaDisplay`](#orbitschemadisplay) | How to draw nodes of the kind. |
+| `domain` | [`OrbitSchemaDomain!`](#orbitschemadomain) | Domain of the node kind. |
+| `labelProperty` | [`String`](scalars.md#string) | Property to show as the label of a node. |
+| `name` | [`String!`](scalars.md#string) | Name of the node kind. Queries use it as the node label. |
+| `primaryKey` | [`String`](scalars.md#string) | Property that identifies a node. |
+| `properties` | [`OrbitSchemaPropertyConnection!`](#orbitschemapropertyconnection) | Properties of the node kind. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. |
+
+## `OrbitSchemaNodeConnection`
+
+Paginated collection of [`OrbitSchemaNode`](#orbitschemanode). See [Standard connection fields](#standard-connection-fields) for the fields available on every connection.
+
+## `OrbitSchemaProperty`
+
+Property of a node kind in the Orbit schema.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `dataType` | [`String!`](scalars.md#string) | Data type of the property, for example `string` or `int64`. |
+| `enumValues` | [`[String!]!`](scalars.md#string) | Allowed values of an enum property. Empty for other properties. |
+| `name` | [`String!`](scalars.md#string) | Name of the property. |
+| `nullable` | [`Boolean!`](scalars.md#boolean) | Indicates whether the property can be empty. |
+
+## `OrbitSchemaPropertyConnection`
+
+Paginated collection of [`OrbitSchemaProperty`](#orbitschemaproperty). See [Standard connection fields](#standard-connection-fields) for the fields available on every connection.
+
+## `OrbitServiceComponent`
+
+Health of one component of the Orbit service.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `name` | [`String!`](scalars.md#string) | Name of the component, for example `clickhouse`. |
+| `state` | [`OrbitServiceState!`](enums.md#orbitservicestate) | Health state of the component. |
+
+## `OrbitServiceStatus`
+
+Health of the Orbit service.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `components` | [`[OrbitServiceComponent!]!`](#orbitservicecomponent) | Health of each component of the Orbit service. |
+| `state` | [`OrbitServiceState!`](enums.md#orbitservicestate) | Overall health state of the Orbit service. |
+| `version` | [`String`](scalars.md#string) | Version of the Orbit service. |
+
+## `OrbitTrial`
+
+Orbit trial of a top-level group or of the instance, as reported by CustomersDot.
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `credits` | [`OrbitTrialCredits`](#orbittrialcredits) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Credits of the trial. On GitLab Self-Managed and GitLab Dedicated, null unless the current user is an administrator. |
 | `expiresOn` | [`Date`](scalars.md#date) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Last day of the trial, in UTC. Null before a trial starts. |
-| `offer` | [`OrbitTrialOffer`](#orbittrialoffer) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.6.<br/><br/>Terms of a new trial. Null unless the group can start one and CustomersDot sends valid terms. |
+| `offer` | [`OrbitTrialOffer`](#orbittrialoffer) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Terms of a new trial. Null unless the current user can start the trial and CustomersDot sends valid terms. |
 | `state` | [`OrbitTrialState!`](enums.md#orbittrialstate) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>State of the trial. |
 
 ## `OrbitTrialCredits`
@@ -14140,8 +14349,8 @@ Terms of a new Orbit trial, as offered by CustomersDot.
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| `durationDays` | [`Int`](scalars.md#int) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.6.<br/><br/>Number of days a new trial lasts. |
-| `initialCredits` | [`Float`](scalars.md#float) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.6.<br/><br/>Number of free credits a new trial starts with. |
+| `durationDays` | [`Int`](scalars.md#int) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Number of days a new trial lasts. |
+| `initialCredits` | [`Float`](scalars.md#float) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.<br/><br/>Number of free credits a new trial starts with. |
 
 ## `Organization`
 
@@ -16159,7 +16368,7 @@ Representation of who is provided access to. For eg: User/Role/MemberRole.
 | `onlyAllowMergeIfPipelineSucceeds` | [`Boolean`](scalars.md#boolean) | Indicates if merge requests of the project can only be merged with successful jobs. |
 | `openIssuesCount` | [`Int`](scalars.md#int) | Number of open issues for the project. |
 | `openMergeRequestsCount` | [`Int`](scalars.md#int) | Number of open merge requests for the project. |
-| `orbit` | [`OrbitNamespace`](#orbitnamespace) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit data of the project. Returns null when Orbit is not available to the current user. |
+| `orbit` | [`OrbitNamespace`](#orbitnamespace) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.5.<br/><br/>Orbit data of the project. |
 | `organizationEditPath` | [`String`](scalars.md#string) | Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 16.11.<br/><br/>Path for editing project at the organization level. |
 | `packages` | [`PackageConnection`](#packageconnection) | Packages of the project. This field is a [connection](#connections-and-pagination) and accepts the four standard pagination arguments: `before`, `after`, `first`, `last`. <br><br> <strong>Arguments for `packages`:</strong> <dl><dt>`includeVersionless` ([`Boolean`](scalars.md#boolean))</dt><dd>Include versionless packages.</dd><dt>`packageName` ([`String`](scalars.md#string))</dt><dd>Search a package by name.</dd><dt>`packageType` ([`PackageTypeEnum`](enums.md#packagetypeenum))</dt><dd>Filter a package by type.</dd><dt>`packageVersion` ([`String`](scalars.md#string))</dt><dd>Filter a package by version. If used in combination with `include_versionless`, then no versionless packages are returned.</dd><dt>`sort` ([`PackageSort`](enums.md#packagesort))</dt><dd>Sort packages by the criteria.</dd><dt>`status` ([`PackageStatus`](enums.md#packagestatus))</dt><dd>Filter a package by status.</dd></dl> |
 | `packagesCleanupPolicy` | [`PackagesCleanupPolicy`](#packagescleanuppolicy) | Packages cleanup policy for the project. |

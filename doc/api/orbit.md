@@ -21,6 +21,7 @@ title: Orbit API
 - [Enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245620) in GitLab 19.3.
 - [GQL mode introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256465) in GitLab 19.4 with a feature flag named `orbit_gql_queries`. Disabled by default.
 - Feature flag `knowledge_graph` [removed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/259054) in GitLab 19.5.
+- GQL mode [enabled on GitLab.com](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265010) in GitLab 19.6.
 
 {{< /history >}}
 
@@ -31,7 +32,7 @@ Use this API to run queries, retrieve schemas, and check cluster health for
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256404) as an [experiment](../policy/development_stages_support.md) in GitLab 19.6.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256404) as an [experiment](../policy/development_stages_support.md) in GitLab 19.4.
 
 {{< /history >}}
 
@@ -168,7 +169,7 @@ orbit_grep version=1.0.0 target=Project[1] search="search term" scopes="merge_re
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262223) as an [experiment](../policy/development_stages_support.md) in GitLab 19.6.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262223) as an [experiment](../policy/development_stages_support.md) in GitLab 19.4.
 
 {{< /history >}}
 
@@ -376,12 +377,12 @@ generated reference doesn't show.
 > The availability of GQL query mode is controlled by a feature flag named `orbit_gql_queries`.
 > For more information, see the history.
 
-Queries require JSON DSL objects by default.
-Enabling `orbit_gql_queries` switches queries to read-only GQL strings and discovery to GQL guidance.
+Queries use read-only GQL strings, and discovery returns GQL guidance, by default.
+An administrator can disable `orbit_gql_queries` to switch back to JSON DSL objects.
 GQL follows openCypher 9 syntax.
 The flag targets individual users.
 REST and MCP callers cannot override the mode through parameters or headers.
-With the flag enabled, `response_format: gql` returns query results as a plain-text table.
+With the flag enabled (the default), `response_format: gql` returns query results as a plain-text table.
 
 ## Skills
 
@@ -607,15 +608,16 @@ query editor or explorer with the text of a preset.
 
 ## Query examples
 
-The following examples show the Orbit query DSL for each query type. All
-examples use `POST /api/v4/orbit/query`. For the complete query language, see
-[Orbit query language](https://docs.gitlab.com/orbit/remote/queries/query-language/).
-
-In GQL mode, pass a GQL string as the `query` value to `POST /api/v4/orbit/query`:
+Queries are GQL strings by default. Pass a GQL string as the `query` value to
+`POST /api/v4/orbit/query`:
 
 ```json
 {"query": "MATCH (u:User {id: 1}) RETURN u LIMIT 1"}
 ```
+
+The following examples use the JSON query DSL, which requires the `orbit_gql_queries`
+flag to be disabled. For the complete query language, see
+[Orbit query language](https://docs.gitlab.com/orbit/remote/queries/query-language/).
 
 The examples use the default `raw` response format. In each response, the `result`
 object lists the matched `nodes` and the `edges` between them. Node IDs are strings.

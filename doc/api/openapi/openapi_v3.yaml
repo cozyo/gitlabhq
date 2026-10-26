@@ -2284,7 +2284,7 @@ paths:
           - llm
           default: raw
         in: query
-      x-gitlab-lifecycle: beta
+      x-gitlab-lifecycle: experiment
   "/api/v4/orbit/status":
     get:
       operationId: getApiV4OrbitStatus
@@ -2412,7 +2412,7 @@ paths:
           description: OK
         '400':
           description: Bad Request
-      x-gitlab-lifecycle: beta
+      x-gitlab-lifecycle: experiment
   "/api/v4/jobs/{id}/sbom_scans/authorize":
     post:
       operationId: postApiV4JobsIdSbomScansAuthorize

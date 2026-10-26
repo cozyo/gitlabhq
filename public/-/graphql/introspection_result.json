@@ -204105,7 +204105,7 @@
             },
             {
               "name": "readOrbitSetting",
-              "description": "If `true`, the user can perform `read_orbit_setting` on this resource Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "If `true`, the user can perform `read_orbit_setting` on this resource Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -204117,7 +204117,7 @@
                 }
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "readOrbitTrial",
@@ -204233,7 +204233,7 @@
             },
             {
               "name": "updateKnowledgeGraphSetting",
-              "description": "If `true`, the user can perform `update_knowledge_graph_setting` on this resource Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "If `true`, the user can perform `update_knowledge_graph_setting` on this resource Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "NON_NULL",
@@ -204245,7 +204245,7 @@
                 }
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "updateSecurityScanProfiles",
@@ -283900,7 +283900,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "orbitExcludedGroupDestroy",
@@ -283929,7 +283929,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "orbitInstanceStartTrial",
@@ -283958,7 +283958,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "orbitStartTrial",
@@ -304333,7 +304333,7 @@
           "fields": [
             {
               "name": "access",
-              "description": "Orbit access state of the instance on GitLab Self-Managed and GitLab Dedicated. Null on GitLab.com, where access is per top-level group, and for users who are not administrators. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Orbit access state of the instance on GitLab Self-Managed and GitLab Dedicated. Null on GitLab.com, where access is per top-level group, and for users who are not administrators. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -304341,7 +304341,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "excludedGroups",
@@ -304727,8 +304727,28 @@
               "deprecationReason": null
             },
             {
+              "name": "queryTemplates",
+              "description": "Named queries that Orbit defines, rendered for the current user. Returns null when the user cannot use Orbit. Introduced in GitLab 19.4: Status: Experiment.",
+              "args": [],
+              "type": {
+                "kind": "LIST",
+                "name": null,
+                "ofType": {
+                  "kind": "NON_NULL",
+                  "name": null,
+                  "ofType": {
+                    "kind": "OBJECT",
+                    "name": "OrbitQueryTemplate",
+                    "ofType": null
+                  }
+                }
+              },
+              "isDeprecated": true,
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
+            },
+            {
               "name": "schema",
-              "description": "Node kinds and edge kinds that the current user can query in Orbit. Returns null when the user cannot use Orbit or Orbit returns no schema. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Node kinds and edge kinds that the current user can query in Orbit. Returns null when the user cannot use Orbit or Orbit returns no schema. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -304736,7 +304756,19 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
+            },
+            {
+              "name": "serviceStatus",
+              "description": "Health of the Orbit service. Returns null when Orbit is not available on the instance or for the user. Introduced in GitLab 19.4: Status: Experiment.",
+              "args": [],
+              "type": {
+                "kind": "OBJECT",
+                "name": "OrbitServiceStatus",
+                "ofType": null
+              },
+              "isDeprecated": true,
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             }
           ],
           "inputFields": null,
@@ -305148,7 +305180,7 @@
             },
             {
               "name": "lastCompletedAt",
-              "description": "Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -305156,7 +305188,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "projects",
@@ -305338,7 +305370,7 @@
             },
             {
               "name": "notIndexed",
-              "description": "Number of projects that are not indexed. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Number of projects that are not indexed. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -305346,11 +305378,11 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "total",
-              "description": "Number of projects known to Orbit. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Number of projects known to Orbit. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -305358,7 +305390,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "totalKnown",
@@ -305696,7 +305728,7 @@
           "fields": [
             {
               "name": "areas",
-              "description": "Number of indexed items in each area. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Number of indexed items in each area. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "LIST",
@@ -305712,7 +305744,7 @@
                 }
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "domains",
@@ -305786,7 +305818,7 @@
           "fields": [
             {
               "name": "access",
-              "description": "Orbit access state of the top-level group. Null for subgroups, projects, and when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Orbit access state of the top-level group. Null for subgroups, projects, and when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -305794,11 +305826,11 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "enabled",
-              "description": "Indicates whether Orbit is turned on for the top-level group of the group. Null for projects. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Indicates whether Orbit is turned on for the top-level group of the group. Null for projects. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -305806,7 +305838,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "enabledAt",
@@ -305822,7 +305854,7 @@
             },
             {
               "name": "indexing",
-              "description": "Indexing state of the group or project. Null when Orbit is not available to the current user. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Indexing state of the group or project. Null when Orbit is not available to the current user. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -305830,7 +305862,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "indexingStatus",
@@ -305858,7 +305890,7 @@
             },
             {
               "name": "trial",
-              "description": "Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -305866,7 +305898,62 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
+            }
+          ],
+          "inputFields": null,
+          "interfaces": [],
+          "enumValues": null,
+          "possibleTypes": null
+        },
+        {
+          "kind": "OBJECT",
+          "name": "OrbitQueryTemplate",
+          "description": "Named query that Orbit defines, rendered for the current user.",
+          "fields": [
+            {
+              "name": "description",
+              "description": "Description of the query.",
+              "args": [],
+              "type": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "name",
+              "description": "Name of the query. Run it with `POST /api/v4/orbit/query/:name`.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "SCALAR",
+                  "name": "String",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "query",
+              "description": "Query text: GQL, or indented JSON when GQL queries are off for the user.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "SCALAR",
+                  "name": "String",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
             }
           ],
           "inputFields": null,
@@ -306856,6 +306943,153 @@
           "possibleTypes": null
         },
         {
+          "kind": "OBJECT",
+          "name": "OrbitServiceComponent",
+          "description": "Health of one component of the Orbit service.",
+          "fields": [
+            {
+              "name": "name",
+              "description": "Name of the component, for example `clickhouse`.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "SCALAR",
+                  "name": "String",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "state",
+              "description": "Health state of the component.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "ENUM",
+                  "name": "OrbitServiceState",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            }
+          ],
+          "inputFields": null,
+          "interfaces": [],
+          "enumValues": null,
+          "possibleTypes": null
+        },
+        {
+          "kind": "ENUM",
+          "name": "OrbitServiceState",
+          "description": "Health state of the Orbit service or of one of its components.",
+          "fields": null,
+          "inputFields": null,
+          "interfaces": null,
+          "enumValues": [
+            {
+              "name": "HEALTHY",
+              "description": "Works as expected.",
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "DEGRADED",
+              "description": "Works with reduced capacity.",
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "UNHEALTHY",
+              "description": "Does not work.",
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "MIGRATING",
+              "description": "Schema migration is in progress.",
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "UNKNOWN",
+              "description": "Health is unknown, for example because Orbit is unreachable.",
+              "isDeprecated": false,
+              "deprecationReason": null
+            }
+          ],
+          "possibleTypes": null
+        },
+        {
+          "kind": "OBJECT",
+          "name": "OrbitServiceStatus",
+          "description": "Health of the Orbit service.",
+          "fields": [
+            {
+              "name": "components",
+              "description": "Health of each component of the Orbit service.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "LIST",
+                  "name": null,
+                  "ofType": {
+                    "kind": "NON_NULL",
+                    "name": null,
+                    "ofType": {
+                      "kind": "OBJECT",
+                      "name": "OrbitServiceComponent",
+                      "ofType": null
+                    }
+                  }
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "state",
+              "description": "Overall health state of the Orbit service.",
+              "args": [],
+              "type": {
+                "kind": "NON_NULL",
+                "name": null,
+                "ofType": {
+                  "kind": "ENUM",
+                  "name": "OrbitServiceState",
+                  "ofType": null
+                }
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            },
+            {
+              "name": "version",
+              "description": "Version of the Orbit service.",
+              "args": [],
+              "type": {
+                "kind": "SCALAR",
+                "name": "String",
+                "ofType": null
+              },
+              "isDeprecated": false,
+              "deprecationReason": null
+            }
+          ],
+          "inputFields": null,
+          "interfaces": [],
+          "enumValues": null,
+          "possibleTypes": null
+        },
+        {
           "kind": "INPUT_OBJECT",
           "name": "OrbitStartTrialInput",
           "description": "Autogenerated input type of OrbitStartTrial",
@@ -306984,7 +307218,7 @@
             },
             {
               "name": "offer",
-              "description": "Terms of a new trial. Null unless the current user can start the trial and CustomersDot sends valid terms. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Terms of a new trial. Null unless the current user can start the trial and CustomersDot sends valid terms. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -306992,7 +307226,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "state",
@@ -307058,7 +307292,7 @@
           "fields": [
             {
               "name": "durationDays",
-              "description": "Number of days a new trial lasts. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Number of days a new trial lasts. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -307066,11 +307300,11 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "initialCredits",
-              "description": "Number of free credits a new trial starts with. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Number of free credits a new trial starts with. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "SCALAR",
@@ -307078,7 +307312,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             }
           ],
           "inputFields": null,
@@ -307143,9 +307377,9 @@
             },
             {
               "name": "PURCHASE_REQUIRED",
-              "description": "Group must purchase Orbit before it can be turned on, because no trial can start. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Group must purchase Orbit before it can be turned on, because no trial can start. Introduced in GitLab 19.4: Status: Experiment.",
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "TRIAL_ENDED",
@@ -376795,7 +377029,7 @@
             },
             {
               "name": "orbit",
-              "description": "Orbit data of the instance and of the groups of the current user. Returns null when the user is not signed in. Introduced in GitLab 19.6: Status: Experiment.",
+              "description": "Orbit data of the instance and of the groups of the current user. Returns null when the user is not signed in. Introduced in GitLab 19.4: Status: Experiment.",
               "args": [],
               "type": {
                 "kind": "OBJECT",
@@ -376803,7 +377037,7 @@
                 "ofType": null
               },
               "isDeprecated": true,
-              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.6."
+              "deprecationReason": "Status: Experiment. Introduced in GitLab 19.4."
             },
             {
               "name": "organization",

@@ -2216,7 +2216,7 @@ Returns [`Boolean!`](#boolean).
 
 {{< details >}}
 
-- Introduced in GitLab 19.6.
+- Introduced in GitLab 19.4.
 - Status: Experiment.
 
 {{< /details >}}
@@ -14885,7 +14885,7 @@ Fields:
 
 {{< details >}}
 
-- Introduced in GitLab 19.6.
+- Introduced in GitLab 19.4.
 - Status: Experiment.
 
 {{< /details >}}
@@ -14911,7 +14911,7 @@ Fields:
 
 {{< details >}}
 
-- Introduced in GitLab 19.6.
+- Introduced in GitLab 19.4.
 - Status: Experiment.
 
 {{< /details >}}
@@ -14937,7 +14937,7 @@ Fields:
 
 {{< details >}}
 
-- Introduced in GitLab 19.6.
+- Introduced in GitLab 19.4.
 - Status: Experiment.
 
 {{< /details >}}
@@ -51004,7 +51004,7 @@ Fields:
 | <a id="grouppermissions-readcycleanalytics"></a>`readCycleAnalytics` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.5. Status: Experiment. If `true`, the user can perform `read_cycle_analytics` on this resource. |
 | <a id="grouppermissions-readdora4analytics"></a>`readDora4Analytics` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.5. Status: Experiment. If `true`, the user can perform `read_dora4_analytics` on this resource. |
 | <a id="grouppermissions-readgroup"></a>`readGroup` | [`Boolean!`](#boolean) | If `true`, the user can perform `read_group` on this resource. |
-| <a id="grouppermissions-readorbitsetting"></a>`readOrbitSetting` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.6. Status: Experiment. If `true`, the user can perform `read_orbit_setting` on this resource. |
+| <a id="grouppermissions-readorbitsetting"></a>`readOrbitSetting` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.4. Status: Experiment. If `true`, the user can perform `read_orbit_setting` on this resource. |
 | <a id="grouppermissions-readorbittrial"></a>`readOrbitTrial` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.5. Status: Experiment. If `true`, the user can perform `read_orbit_trial` on this resource. |
 | <a id="grouppermissions-readproaianalytics"></a>`readProAiAnalytics` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.5. Status: Experiment. If `true`, the user can perform `read_pro_ai_analytics` on this resource. |
 | <a id="grouppermissions-readrunnercloudprovisioninginfo"></a>`readRunnerCloudProvisioningInfo` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 18.8. Status: Experiment. If `true`, the user can perform `read_runner_cloud_provisioning_info` on this resource. |
@@ -51012,7 +51012,7 @@ Fields:
 | <a id="grouppermissions-readsecurityscanprofiles"></a>`readSecurityScanProfiles` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.4. Status: Experiment. If `true`, the user can perform `read_security_scan_profiles` on the top-level namespace of this resource. Security scan profiles belong to the top-level namespace, so this ability is evaluated on the root ancestor rather than on this resource. |
 | <a id="grouppermissions-removegroup"></a>`removeGroup` | [`Boolean!`](#boolean) | If `true`, the user can perform `remove_group` on this resource. |
 | <a id="grouppermissions-startorbittrial"></a>`startOrbitTrial` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.5. Status: Experiment. If `true`, the user can perform `start_orbit_trial` on this resource. |
-| <a id="grouppermissions-updateknowledgegraphsetting"></a>`updateKnowledgeGraphSetting` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.6. Status: Experiment. If `true`, the user can perform `update_knowledge_graph_setting` on this resource. |
+| <a id="grouppermissions-updateknowledgegraphsetting"></a>`updateKnowledgeGraphSetting` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.4. Status: Experiment. If `true`, the user can perform `update_knowledge_graph_setting` on this resource. |
 | <a id="grouppermissions-updatesecurityscanprofiles"></a>`updateSecurityScanProfiles` {{< icon name="warning-solid" >}} | [`Boolean!`](#boolean) | Introduced in GitLab 19.4. Status: Experiment. If `true`, the user can perform `update_security_scan_profiles` on the top-level namespace of this resource. Security scan profiles belong to the top-level namespace, so this ability is evaluated on the root ancestor rather than on this resource. |
 | <a id="grouppermissions-vieweditpage"></a>`viewEditPage` | [`Boolean!`](#boolean) | If `true`, the user can perform `view_edit_page` on this resource. |
 
@@ -56671,9 +56671,11 @@ Fields:
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| <a id="orbit-access"></a>`access` {{< icon name="warning-solid" >}} | [`OrbitAccess`](#orbitaccess) | Introduced in GitLab 19.6. Status: Experiment. Orbit access state of the instance on GitLab Self-Managed and GitLab Dedicated. Null on GitLab.com, where access is per top-level group, and for users who are not administrators. |
+| <a id="orbit-access"></a>`access` {{< icon name="warning-solid" >}} | [`OrbitAccess`](#orbitaccess) | Introduced in GitLab 19.4. Status: Experiment. Orbit access state of the instance on GitLab Self-Managed and GitLab Dedicated. Null on GitLab.com, where access is per top-level group, and for users who are not administrators. |
 | <a id="orbit-excludedgroups"></a>`excludedGroups` | [`GroupConnection`](#groupconnection) | Top-level groups excluded from automatic Orbit indexing. Administrators only. (see [Connections](#connections)) |
-| <a id="orbit-schema"></a>`schema` {{< icon name="warning-solid" >}} | [`OrbitSchema`](#orbitschema) | Introduced in GitLab 19.6. Status: Experiment. Node kinds and edge kinds that the current user can query in Orbit. Returns null when the user cannot use Orbit or Orbit returns no schema. |
+| <a id="orbit-querytemplates"></a>`queryTemplates` {{< icon name="warning-solid" >}} | [`[OrbitQueryTemplate!]`](#orbitquerytemplate) | Introduced in GitLab 19.4. Status: Experiment. Named queries that Orbit defines, rendered for the current user. Returns null when the user cannot use Orbit. |
+| <a id="orbit-schema"></a>`schema` {{< icon name="warning-solid" >}} | [`OrbitSchema`](#orbitschema) | Introduced in GitLab 19.4. Status: Experiment. Node kinds and edge kinds that the current user can query in Orbit. Returns null when the user cannot use Orbit or Orbit returns no schema. |
+| <a id="orbit-servicestatus"></a>`serviceStatus` {{< icon name="warning-solid" >}} | [`OrbitServiceStatus`](#orbitservicestatus) | Introduced in GitLab 19.4. Status: Experiment. Health of the Orbit service. Returns null when Orbit is not available on the instance or for the user. |
 
 #### Fields with arguments
 
@@ -56745,7 +56747,7 @@ Fields:
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | <a id="orbitindexing-areas"></a>`areas` | [`[OrbitIndexingArea!]`](#orbitindexingarea) | Indexing state of each area. |
-| <a id="orbitindexing-lastcompletedat"></a>`lastCompletedAt` {{< icon name="warning-solid" >}} | [`Time`](#time) | Introduced in GitLab 19.6. Status: Experiment. Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. |
+| <a id="orbitindexing-lastcompletedat"></a>`lastCompletedAt` {{< icon name="warning-solid" >}} | [`Time`](#time) | Introduced in GitLab 19.4. Status: Experiment. Timestamp when Orbit last completed indexing of the group or project. Null until the first indexing run completes, and when Orbit is not available to the current user. |
 | <a id="orbitindexing-projects"></a>`projects` | [`OrbitIndexingProjects`](#orbitindexingprojects) | Indexing progress of the projects in the group or project. |
 | <a id="orbitindexing-state"></a>`state` | [`OrbitIndexingState`](#orbitindexingstate) | Indexing state of the group or project. |
 
@@ -56781,8 +56783,8 @@ Fields:
 | ---- | ---- | ----------- |
 | <a id="orbitindexingprojects-gaps"></a>`gaps` | [`Int`](#int) | Number of projects that are not indexed. |
 | <a id="orbitindexingprojects-indexed"></a>`indexed` | [`Int`](#int) | Number of indexed projects. |
-| <a id="orbitindexingprojects-notindexed"></a>`notIndexed` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.6. Status: Experiment. Number of projects that are not indexed. |
-| <a id="orbitindexingprojects-total"></a>`total` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.6. Status: Experiment. Number of projects known to Orbit. |
+| <a id="orbitindexingprojects-notindexed"></a>`notIndexed` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.4. Status: Experiment. Number of projects that are not indexed. |
+| <a id="orbitindexingprojects-total"></a>`total` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.4. Status: Experiment. Number of projects known to Orbit. |
 | <a id="orbitindexingprojects-totalknown"></a>`totalKnown` | [`Int`](#int) | Number of projects known to Orbit. |
 
 ### `OrbitIndexingStatus`
@@ -56838,7 +56840,7 @@ Fields:
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| <a id="orbititemcounts-areas"></a>`areas` {{< icon name="warning-solid" >}} | [`[OrbitItemCountArea!]`](#orbititemcountarea) | Introduced in GitLab 19.6. Status: Experiment. Number of indexed items in each area. |
+| <a id="orbititemcounts-areas"></a>`areas` {{< icon name="warning-solid" >}} | [`[OrbitItemCountArea!]`](#orbititemcountarea) | Introduced in GitLab 19.4. Status: Experiment. Number of indexed items in each area. |
 | <a id="orbititemcounts-domains"></a>`domains` | [`[OrbitItemCountDomain!]`](#orbititemcountdomain) | Number of indexed items in each domain. |
 
 ### `OrbitItemTypeCount`
@@ -56860,13 +56862,25 @@ Fields:
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| <a id="orbitnamespace-access"></a>`access` {{< icon name="warning-solid" >}} | [`OrbitAccess`](#orbitaccess) | Introduced in GitLab 19.6. Status: Experiment. Orbit access state of the top-level group. Null for subgroups, projects, and when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. |
-| <a id="orbitnamespace-enabled"></a>`enabled` {{< icon name="warning-solid" >}} | [`Boolean`](#boolean) | Introduced in GitLab 19.6. Status: Experiment. Indicates whether Orbit is turned on for the top-level group of the group. Null for projects. |
+| <a id="orbitnamespace-access"></a>`access` {{< icon name="warning-solid" >}} | [`OrbitAccess`](#orbitaccess) | Introduced in GitLab 19.4. Status: Experiment. Orbit access state of the top-level group. Null for subgroups, projects, and when the user cannot read the Orbit setting of the group. This field can be resolved for at most 10 groups in any single request. |
+| <a id="orbitnamespace-enabled"></a>`enabled` {{< icon name="warning-solid" >}} | [`Boolean`](#boolean) | Introduced in GitLab 19.4. Status: Experiment. Indicates whether Orbit is turned on for the top-level group of the group. Null for projects. |
 | <a id="orbitnamespace-enabledat"></a>`enabledAt` {{< icon name="warning-solid" >}} | [`Time`](#time) | Introduced in GitLab 19.5. Status: Experiment. Timestamp when Orbit was turned on for the top-level group of the group. Null for projects, when Orbit is off, and when Orbit is not available to the current user. |
-| <a id="orbitnamespace-indexing"></a>`indexing` {{< icon name="warning-solid" >}} | [`OrbitIndexing`](#orbitindexing) | Introduced in GitLab 19.6. Status: Experiment. Indexing state of the group or project. Null when Orbit is not available to the current user. |
+| <a id="orbitnamespace-indexing"></a>`indexing` {{< icon name="warning-solid" >}} | [`OrbitIndexing`](#orbitindexing) | Introduced in GitLab 19.4. Status: Experiment. Indexing state of the group or project. Null when Orbit is not available to the current user. |
 | <a id="orbitnamespace-indexingstatus"></a>`indexingStatus` | [`OrbitIndexingStatus`](#orbitindexingstatus) | Indexing status of the group or project. Null when Orbit is not available to the current user. |
 | <a id="orbitnamespace-itemcounts"></a>`itemCounts` | [`OrbitItemCounts`](#orbititemcounts) | Number of indexed items in the group or project. Null when Orbit is not available to the current user. This field can be resolved for at most 100 groups or projects in any single request. |
-| <a id="orbitnamespace-trial"></a>`trial` {{< icon name="warning-solid" >}} | [`OrbitTrial`](#orbittrial) | Introduced in GitLab 19.6. Status: Experiment. Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
+| <a id="orbitnamespace-trial"></a>`trial` {{< icon name="warning-solid" >}} | [`OrbitTrial`](#orbittrial) | Introduced in GitLab 19.4. Status: Experiment. Orbit trial of the top-level group, or of the instance on GitLab Self-Managed and GitLab Dedicated. Null for subgroups, projects, when the user cannot read the trial, and when the CustomersDot request fails. This field can be resolved for at most 10 groups in any single request. |
+
+### `OrbitQueryTemplate`
+
+Named query that Orbit defines, rendered for the current user.
+
+Fields:
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| <a id="orbitquerytemplate-description"></a>`description` | [`String`](#string) | Description of the query. |
+| <a id="orbitquerytemplate-name"></a>`name` | [`String!`](#string) | Name of the query. Run it with `POST /api/v4/orbit/query/:name`. |
+| <a id="orbitquerytemplate-query"></a>`query` | [`String!`](#string) | Query text: GQL, or indented JSON when GQL queries are off for the user. |
 
 ### `OrbitSchema`
 
@@ -56952,6 +56966,29 @@ Fields:
 | <a id="orbitschemaproperty-name"></a>`name` | [`String!`](#string) | Name of the property. |
 | <a id="orbitschemaproperty-nullable"></a>`nullable` | [`Boolean!`](#boolean) | Indicates whether the property can be empty. |
 
+### `OrbitServiceComponent`
+
+Health of one component of the Orbit service.
+
+Fields:
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| <a id="orbitservicecomponent-name"></a>`name` | [`String!`](#string) | Name of the component, for example `clickhouse`. |
+| <a id="orbitservicecomponent-state"></a>`state` | [`OrbitServiceState!`](#orbitservicestate) | Health state of the component. |
+
+### `OrbitServiceStatus`
+
+Health of the Orbit service.
+
+Fields:
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| <a id="orbitservicestatus-components"></a>`components` | [`[OrbitServiceComponent!]!`](#orbitservicecomponent) | Health of each component of the Orbit service. |
+| <a id="orbitservicestatus-state"></a>`state` | [`OrbitServiceState!`](#orbitservicestate) | Overall health state of the Orbit service. |
+| <a id="orbitservicestatus-version"></a>`version` | [`String`](#string) | Version of the Orbit service. |
+
 ### `OrbitTrial`
 
 Orbit trial of a top-level group or of the instance, as reported by CustomersDot.
@@ -56962,7 +56999,7 @@ Fields:
 | ---- | ---- | ----------- |
 | <a id="orbittrial-credits"></a>`credits` {{< icon name="warning-solid" >}} | [`OrbitTrialCredits`](#orbittrialcredits) | Introduced in GitLab 19.5. Status: Experiment. Credits of the trial. On GitLab Self-Managed and GitLab Dedicated, null unless the current user is an administrator. |
 | <a id="orbittrial-expireson"></a>`expiresOn` {{< icon name="warning-solid" >}} | [`Date`](#date) | Introduced in GitLab 19.5. Status: Experiment. Last day of the trial, in UTC. Null before a trial starts. |
-| <a id="orbittrial-offer"></a>`offer` {{< icon name="warning-solid" >}} | [`OrbitTrialOffer`](#orbittrialoffer) | Introduced in GitLab 19.6. Status: Experiment. Terms of a new trial. Null unless the current user can start the trial and CustomersDot sends valid terms. |
+| <a id="orbittrial-offer"></a>`offer` {{< icon name="warning-solid" >}} | [`OrbitTrialOffer`](#orbittrialoffer) | Introduced in GitLab 19.4. Status: Experiment. Terms of a new trial. Null unless the current user can start the trial and CustomersDot sends valid terms. |
 | <a id="orbittrial-state"></a>`state` {{< icon name="warning-solid" >}} | [`OrbitTrialState!`](#orbittrialstate) | Introduced in GitLab 19.5. Status: Experiment. State of the trial. |
 
 ### `OrbitTrialCredits`
@@ -56984,8 +57021,8 @@ Fields:
 
 | Name | Type | Description |
 | ---- | ---- | ----------- |
-| <a id="orbittrialoffer-durationdays"></a>`durationDays` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.6. Status: Experiment. Number of days a new trial lasts. |
-| <a id="orbittrialoffer-initialcredits"></a>`initialCredits` {{< icon name="warning-solid" >}} | [`Float`](#float) | Introduced in GitLab 19.6. Status: Experiment. Number of free credits a new trial starts with. |
+| <a id="orbittrialoffer-durationdays"></a>`durationDays` {{< icon name="warning-solid" >}} | [`Int`](#int) | Introduced in GitLab 19.4. Status: Experiment. Number of days a new trial lasts. |
+| <a id="orbittrialoffer-initialcredits"></a>`initialCredits` {{< icon name="warning-solid" >}} | [`Float`](#float) | Introduced in GitLab 19.4. Status: Experiment. Number of free credits a new trial starts with. |
 
 ### `Organization`
 
@@ -74259,6 +74296,18 @@ Indexing state of Orbit data.
 | <a id="orbitindexingstate-ready"></a>`READY` | Indexing is complete. |
 | <a id="orbitindexingstate-unknown"></a>`UNKNOWN` | Indexing state is unknown. |
 
+### `OrbitServiceState`
+
+Health state of the Orbit service or of one of its components.
+
+| Value | Description |
+| ----- | ----------- |
+| <a id="orbitservicestate-degraded"></a>`DEGRADED` | Works with reduced capacity. |
+| <a id="orbitservicestate-healthy"></a>`HEALTHY` | Works as expected. |
+| <a id="orbitservicestate-migrating"></a>`MIGRATING` | Schema migration is in progress. |
+| <a id="orbitservicestate-unhealthy"></a>`UNHEALTHY` | Does not work. |
+| <a id="orbitservicestate-unknown"></a>`UNKNOWN` | Health is unknown, for example because Orbit is unreachable. |
+
 ### `OrbitTrialState`
 
 State of the Orbit trial for a top-level group.
@@ -74277,7 +74326,7 @@ Reason the current user cannot turn Orbit on for a group.
 | Value | Description |
 | ----- | ----------- |
 | <a id="orbitturnondenialreason-forbidden"></a>`FORBIDDEN` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.5. Status: Experiment. User lacks permission to turn Orbit on for the group. |
-| <a id="orbitturnondenialreason-purchase_required"></a>`PURCHASE_REQUIRED` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.6. Status: Experiment. Group must purchase Orbit before it can be turned on, because no trial can start. |
+| <a id="orbitturnondenialreason-purchase_required"></a>`PURCHASE_REQUIRED` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.4. Status: Experiment. Group must purchase Orbit before it can be turned on, because no trial can start. |
 | <a id="orbitturnondenialreason-trial_ended"></a>`TRIAL_ENDED` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.5. Status: Experiment. Trial has ended, so Orbit can no longer be turned on. |
 | <a id="orbitturnondenialreason-trial_required"></a>`TRIAL_REQUIRED` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.5. Status: Experiment. Group must start a trial before Orbit can be turned on. |
 | <a id="orbitturnondenialreason-unavailable"></a>`UNAVAILABLE` {{< icon name="warning-solid" >}} | Introduced in GitLab 19.5. Status: Experiment. Trial status could not be read from CustomersDot. |
