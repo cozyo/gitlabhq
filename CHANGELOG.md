@@ -2,6 +2,27 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.5.2 (2026-10-27)
+
+### Added (6 changes)
+
+- [Backport Orbit grep and context changes and turn on monetization in 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/75a57f7ee9e8463192524286c2d8c495026d4fa3) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265285))
+- [Backport the 2026-10-26 Orbit changes to 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/d5733808bbdddf99c87fc65e6a9e9cf9ac8de643) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265147))
+- [Backport the 2026-10-25 Orbit changes to 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/184d4f30195fd0c9f61c0be1da3372ae6d9ba8e8) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264911))
+- [Backport the 2026-10-23 Orbit changes to 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/5c71dea1f0ad9f5432ee79e7faca76cdd70c1ef1) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264801))
+- [Add scoped Orbit grep endpoint](https://gitlab.com/gitlab-org/gitlab/-/commit/846b95b4d19d4dbfc30808f88d83bbdfc12760c7) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264269)) **GitLab Enterprise Edition**
+- [Add POST /orbit/context endpoint](https://gitlab.com/gitlab-org/gitlab/-/commit/daf47ee96b058d46dbb28372a27ed1b7c9e91aa6) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264270)) **GitLab Enterprise Edition**
+
+### Fixed (2 changes)
+
+- [Backport the Orbit trial credit grants fix to 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/639d228d90612f2c8c53b10689e369a8bf3c8bd8) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/265205))
+- [Skip streaming enqueue for denylisted audit event types](https://gitlab.com/gitlab-org/gitlab/-/commit/1ff596db0c4df79d4a8b4e8c9d64e34d793da0c2) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264326)) **GitLab Enterprise Edition**
+
+### Performance (2 changes)
+
+- [Add concurrency limit to Security::Scans::PurgeByJobIdWorker](https://gitlab.com/gitlab-org/gitlab/-/commit/4c61c8ab6b9863a481e5f77535ae9410a24db123) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/264421)) **GitLab Enterprise Edition**
+- [Index SBOM occurrences for parent lookup in graph build](https://gitlab.com/gitlab-org/gitlab/-/commit/db4cd08bb7dc7ab625e4fee3e249de599065871e) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/262206)) **GitLab Enterprise Edition**
+
 ## 19.5.1 (2026-10-20)
 
 ### Fixed (7 changes)
