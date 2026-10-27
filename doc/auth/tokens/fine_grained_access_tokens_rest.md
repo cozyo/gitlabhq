@@ -884,7 +884,6 @@ Grants the ability to read Orbit data the token owner can access in GitLab. Grou
 | ------ | ------ | ------ | ---- |
 | Read | User | `GET` | `/orbit/agent/commands` |
 | Read | User | `GET` | `/orbit/graph_status` |
-| Read <sup>1</sup> | User | `GET` | `/orbit/grep` |
 | Read | User | `GET` | `/orbit/mcp` |
 | Read | User | `GET` | `/orbit/query/templates` |
 | Read | User | `GET` | `/orbit/schema` |
@@ -896,12 +895,9 @@ Grants the ability to read Orbit data the token owner can access in GitLab. Grou
 | Read | User | `GET` | `/orbit/status` |
 | Read | User | `GET` | `/orbit/tools` |
 | Read | User | `POST` | `/orbit/agent/commands/:name` |
-| Read | User | `POST` | `/orbit/context` |
 | Read | User | `POST` | `/orbit/mcp` |
 | Read | User | `POST` | `/orbit/query` |
 | Read | User | `POST` | `/orbit/query/:name` |
-
-<sup>1</sup> Also requires the `Use Global Search` permission.
 
 ### Groups resources
 
@@ -4168,7 +4164,6 @@ incompatible with personal access tokens.
 | `POST` | `/internal/observability/project/:id/write/metrics` | Workhorse verification |
 | `POST` | `/internal/observability/project/:id/write/traces` | Workhorse verification |
 | `GET` | `/internal/orbit/cloud_connector_token` | GitLab Orbit internal token |
-| `GET` | `/internal/orbit/instance` | GitLab Orbit internal token |
 | `GET` | `/internal/orbit/project/:project_id/info` | GitLab Orbit internal token |
 | `GET` | `/internal/orbit/project/:project_id/merge_request_diffs/:diff_id` | GitLab Orbit internal token |
 | `GET` | `/internal/orbit/project/:project_id/merge_request_diffs/:diff_id/raw_diffs` | GitLab Orbit internal token |
@@ -4180,6 +4175,7 @@ incompatible with personal access tokens.
 | `GET` | `/internal/orbit/project/:project_id/repository/commits` | GitLab Orbit internal token |
 | `POST` | `/internal/orbit/project/:project_id/repository/list_blobs` | GitLab Orbit internal token |
 | `GET` | `/internal/orbit/project/:project_id/repository/tree` | GitLab Orbit internal token |
+| `POST` | `/internal/orbit/redaction` | GitLab Orbit internal token |
 | `POST` | `/internal/org_mover/cancel_maintenance` | GitLab Shell token |
 | `POST` | `/internal/org_mover/confirm_maintenance` | GitLab Shell token |
 | `POST` | `/internal/org_mover/exit_maintenance` | GitLab Shell token |

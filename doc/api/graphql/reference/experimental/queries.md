@@ -2296,24 +2296,6 @@ Check if OpenBao instance is healthy and reachable.
 
 **Returns:** [`Boolean!`](scalars.md#boolean)
 
-## `orbit`
-
-{{< details >}}
-
-- Status: Experiment
-
-{{< /details >}}
-
-{{< history >}}
-
-- Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.
-
-{{< /history >}}
-
-Orbit data of the instance and of the groups of the current user. Returns null when the user is not signed in.
-
-**Returns:** [`Orbit`](objects.md#orbit)
-
 ## `organization`
 
 {{< details >}}
