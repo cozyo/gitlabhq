@@ -72,6 +72,7 @@ To keep using Orbit, contact sales.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/261678) in GitLab 19.4 behind feature flags named `orbit_trial` and `orbit_promo_access_gate`, disabled by default.
+- [Enabled on GitLab Self-Managed and GitLab Dedicated](https://gitlab.com/gitlab-org/gitlab/-/work_items/633557) in GitLab 19.4.4 and 19.5.2. Feature flags `orbit_trial` and `orbit_promo_access_gate` enabled by default.
 
 {{< /history >}}
 

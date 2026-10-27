@@ -102877,7 +102877,7 @@ components:
           items:
             type: string
           description: 'Exactly one token: Type[id], a GID, an instance URL, path!iid,
-            path#iid, or path&iid (epic)'
+            path#iid, path&iid (epic), or path@ref (branch or commit)'
           nullable: true
         expand:
           oneOf:
