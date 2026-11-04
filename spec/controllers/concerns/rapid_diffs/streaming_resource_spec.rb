@@ -75,6 +75,26 @@ RSpec.describe RapidDiffs::StreamingResource, feature_category: :source_code_man
     end
   end
 
+  describe '#url_options' do
+    let(:controller_instance) { controller.new }
+    let(:mounted_request) do
+      ActionDispatch::TestRequest.create('SCRIPT_NAME' => '/gitlab').tap do |request|
+        request.routes = Rails.application.routes
+      end
+    end
+
+    before do
+      controller_instance.request = mounted_request
+    end
+
+    it 'keeps the relative URL root once the request no longer carries it' do
+      controller_instance.url_options
+      mounted_request.script_name = ''
+
+      expect(controller_instance.url_options).to include(script_name: '/gitlab')
+    end
+  end
+
   describe '#environment' do
     let(:controller_instance) { controller.new }
 

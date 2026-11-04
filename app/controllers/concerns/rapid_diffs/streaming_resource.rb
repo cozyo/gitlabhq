@@ -11,6 +11,9 @@ module RapidDiffs
       # Warden lives in the Rack env, which the response stops owning once it is
       # committed, so the user has to be resolved before anything is streamed.
       before_action :current_user, only: :diffs_stream
+      # Rack::URLMap (the `map` in config.ru) takes the relative URL root back out of SCRIPT_NAME
+      # once the committed response returns through it, so URL options are resolved upfront too.
+      before_action :url_options, only: :diffs_stream
     end
 
     def diffs_stream
@@ -40,6 +43,11 @@ module RapidDiffs
       super
     end
     strong_memoize_attr :current_user
+
+    def url_options # rubocop:disable Lint/UselessMethodDefinition -- memoized below; Rails reads SCRIPT_NAME on every call
+      super
+    end
+    strong_memoize_attr :url_options
 
     def request
       # We only need to do this in rapid diffs streaming endpoints

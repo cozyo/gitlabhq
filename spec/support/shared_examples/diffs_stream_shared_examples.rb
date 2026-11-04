@@ -82,3 +82,33 @@ RSpec.shared_examples 'diffs stream tests for anonymous users' do |controller_cl
     end
   end
 end
+
+RSpec.shared_examples 'diffs stream tests with a relative URL root' do |controller_class|
+  let(:relative_url_root) { '/gitlab' }
+
+  before do
+    allow_next_instance_of(controller_class) do |controller|
+      allow(controller).to receive(:stream_diff_files).and_wrap_original do |method, *args|
+        # Rack::URLMap clears the relative URL root from SCRIPT_NAME once the committed response
+        # returns through it. Request specs run ActionController::Live inline, so do that by hand.
+        controller.request.script_name = ''
+
+        method.call(*args)
+      end
+    end
+  end
+
+  # Request specs call Rails.application directly, so set the SCRIPT_NAME that config.ru's Rack::URLMap would
+  def get(path, **options)
+    super(path, **options, env: options.fetch(:env, {}).merge('SCRIPT_NAME' => relative_url_root))
+  end
+
+  it 'keeps the relative URL root in the paths of every diff file', :aggregate_failures do
+    go
+
+    project_path = "/#{project.full_path}/-/"
+
+    expect(response.body).to include("#{relative_url_root}#{project_path}blob/")
+    expect(response.body).not_to match(/(?<!#{relative_url_root})#{Regexp.escape(project_path)}/)
+  end
+end

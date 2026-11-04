@@ -54,6 +54,8 @@ RSpec.describe 'Compare diffs stream', feature_category: :source_code_management
 
     it_behaves_like 'diffs stream tests for anonymous users', ::Projects::CompareDiffsStreamController
 
+    it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::CompareDiffsStreamController
+
     include_examples 'with diffs_blobs param'
 
     context 'when Gitaly is unavailable' do

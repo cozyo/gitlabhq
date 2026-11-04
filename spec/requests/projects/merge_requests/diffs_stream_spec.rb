@@ -197,6 +197,8 @@ RSpec.describe 'Merge Requests Diffs stream', feature_category: :code_review_wor
       it_behaves_like 'diffs stream tests for anonymous users', ::Projects::MergeRequests::DiffsStreamController
     end
 
+    it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::MergeRequests::DiffsStreamController
+
     context 'when an exception occurs' do
       before do
         allow(::RapidDiffs::DiffFileComponent)

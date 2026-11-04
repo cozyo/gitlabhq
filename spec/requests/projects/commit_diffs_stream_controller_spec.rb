@@ -39,6 +39,8 @@ RSpec.describe 'Commit diffs stream', feature_category: :source_code_management 
 
     it_behaves_like 'diffs stream tests for anonymous users', ::Projects::CommitDiffsStreamController
 
+    it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::CommitDiffsStreamController
+
     include_examples 'with diffs_blobs param'
 
     context 'with environment' do
