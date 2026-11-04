@@ -83,6 +83,10 @@ class PagesDeployment < ApplicationRecord
     update(deleted_at: Time.now.utc)
   end
 
+  def self.destroy_incomplete_for_build(build_id)
+    ci_build_id_in(build_id).where(upload_ready: false).find_each(&:destroy)
+  end
+
   def self.count_versioned_deployments_for(projects, limit, group_by_project: false, namespace_domain_only: false)
     query = project_id_in(projects).active.versioned
     query = query.for_namespace_domain_projects if namespace_domain_only

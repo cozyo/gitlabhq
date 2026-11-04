@@ -95,6 +95,31 @@ RSpec.describe PagesDeployment, feature_category: :pages do
     end
   end
 
+  describe '.destroy_incomplete_for_build' do
+    let_it_be(:ci_build) { create(:ci_build, project: project) }
+
+    let!(:incomplete_deployment) do
+      create(:pages_deployment, project: project, ci_build: ci_build).tap do |deployment|
+        deployment.update_column(:upload_ready, false)
+      end
+    end
+
+    let!(:ready_deployment) { create(:pages_deployment, project: project, ci_build: ci_build) }
+    let!(:other_build_deployment) do
+      create(:pages_deployment, project: project).tap do |deployment|
+        deployment.update_column(:upload_ready, false)
+      end
+    end
+
+    it 'destroys only the build deployments that never finished uploading' do
+      described_class.destroy_incomplete_for_build(ci_build.id)
+
+      expect(described_class.exists?(incomplete_deployment.id)).to be(false)
+      expect(described_class.exists?(ready_deployment.id)).to be(true)
+      expect(described_class.exists?(other_build_deployment.id)).to be(true)
+    end
+  end
+
   describe '.deactivate_deployments_older_than', :freeze_time do
     let_it_be_with_reload(:nil_path_prefix_deployment) { create(:pages_deployment, project: project, path_prefix: nil) }
     let_it_be_with_reload(:empty_path_prefix_deployment) do
