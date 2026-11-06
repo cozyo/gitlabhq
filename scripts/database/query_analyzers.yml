@@ -17,6 +17,8 @@ MultiplePartitionScanDetector:
       issue: 'https://gitlab.com/gitlab-org/gitlab/-/work_items/552362'
     - fingerprint: d01e15eb99a73822
       reason: 'Orphan artifact cleanup resolves object storage keys, which carry no partition_id, so the lookup cannot prune'
+    - fingerprint: 668d37c479ab48ec
+      reason: 'Code navigation checks whether a project has any LSIF artifact before the commit and pipeline lookups; every partition anchor needs another lookup first or would hide navigation for dormant projects, and it replaces an already unpruned p_ci_pipelines query'
     # Queries that legitimately scan all partitions and cannot prune.
     # - fingerprint: c2cfe803a497101b
     #   reason: "Runner heartbeat scans all partitions by design"
