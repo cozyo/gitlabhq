@@ -2,6 +2,24 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.5.4 (2026-11-06)
+
+### Fixed (5 changes)
+
+- [Ignore queries rejected before execution in GraphQL error SLI](https://gitlab.com/gitlab-org/security/gitlab/-/commit/94b1217e2f917af1faa3a371b0f71ddb5edb55d4)
+- [Keep the relative URL root in streamed Rapid Diffs paths](https://gitlab.com/gitlab-org/security/gitlab/-/commit/51ba03c01bc8382ba6eaec25aba61038bc05b53b)
+- [Fail closed when OpenBao login returns a non-JSON body](https://gitlab.com/gitlab-org/security/gitlab/-/commit/327172bb40e3fc16294845cb97657e2da27dfcb2) **GitLab Enterprise Edition**
+- [Back off StoreScansWorker retries on lease contention](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1d54d71b757b89b62d41dad3d8e6b594e13351fc) **GitLab Enterprise Edition**
+- [Stop event purges from moving the stale scan cursor](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9159a19f87f64f1a8cbd9d8c01343f1afb8be0d7) **GitLab Enterprise Edition**
+
+### Changed (1 change)
+
+- [Use the system CA bundle for gRPC default roots](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5d944e5019f5221df33182625a589dff26654206)
+
+### Performance (1 change)
+
+- [Fence the affected package lookup with a LATERAL join](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d804df4c6460ffa07b5f4f5ba1acd0ffb6a417cc) **GitLab Enterprise Edition**
+
 ## 19.5.3 (2026-10-28)
 
 No changes.
