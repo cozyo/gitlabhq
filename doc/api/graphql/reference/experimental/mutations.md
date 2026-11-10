@@ -11528,6 +11528,87 @@ Convert a standard comment to a resolvable thread.
 | `errors` | [`[String!]!`](scalars.md#string) | Errors encountered during the mutation. |
 | `oncallSchedule` | [`IncidentManagementOncallSchedule`](objects.md#incidentmanagementoncallschedule) | On-call schedule. |
 
+## `orbitExcludedGroupCreate`
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.
+
+{{< /history >}}
+
+**Input type:** `OrbitExcludedGroupCreateInput`
+
+### Arguments {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `groupPath` | [`ID!`](scalars.md#id) | Full path of the top-level group to exclude. |
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `errors` | [`[String!]!`](scalars.md#string) | Errors encountered during the mutation. |
+| `group` | [`Group`](objects.md#group) | Excluded group. |
+
+## `orbitExcludedGroupDestroy`
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.
+
+{{< /history >}}
+
+**Input type:** `OrbitExcludedGroupDestroyInput`
+
+### Arguments {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `groupPath` | [`ID!`](scalars.md#id) | Full path of the top-level group to remove from exclusions. |
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `errors` | [`[String!]!`](scalars.md#string) | Errors encountered during the mutation. |
+| `group` | [`Group`](objects.md#group) | Group removed from exclusions. |
+
+## `orbitInstanceStartTrial`
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+{{< history >}}
+
+- Introduced as an [experiment](../../../../policy/development_stages_support.md#experiment) in GitLab 19.4.
+
+{{< /history >}}
+
+**Input type:** `OrbitInstanceStartTrialInput`
+
+### Fields {.no_toc}
+
+| Name | Type | Description |
+| ---- | ---- | ----------- |
+| `access` | [`OrbitAccess`](objects.md#orbitaccess) | Instance Orbit access state after starting the trial. |
+| `errors` | [`[String!]!`](scalars.md#string) | Errors encountered during the mutation. |
+
 ## `orbitStartTrial`
 
 {{< details >}}
@@ -11555,7 +11636,7 @@ Convert a standard comment to a resolvable thread.
 | Name | Type | Description |
 | ---- | ---- | ----------- |
 | `errors` | [`[String!]!`](scalars.md#string) | Errors encountered during the mutation. |
-| `group` | [`Group`](objects.md#group) | Group the trial was requested for, also returned on error. Read `knowledgeGraphEnabled` and `orbitTrial` from it. |
+| `group` | [`Group`](objects.md#group) | Group the trial was requested for, also returned on error. Read `orbit { enabled access { trial } }` from it. |
 
 ## `orbitUpdate`
 

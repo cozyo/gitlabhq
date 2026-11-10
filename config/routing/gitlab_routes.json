@@ -9980,6 +9980,11 @@
     "acceptsFormat": true
   },
   {
+    "template": "/api/:version/internal/orbit/instance",
+    "example": "/api/v4/internal/orbit/instance",
+    "acceptsFormat": true
+  },
+  {
     "template": "/api/:version/internal/orbit/project/:project_id/info",
     "example": "/api/v4/internal/orbit/project/foo/info",
     "acceptsFormat": true,
@@ -10038,11 +10043,6 @@
     "example": "/api/v4/internal/orbit/project/foo/repository/tree",
     "acceptsFormat": true,
     "dottedExample": "/api/v4/internal/orbit/project/john.doe/repository/tree"
-  },
-  {
-    "template": "/api/:version/internal/orbit/redaction",
-    "example": "/api/v4/internal/orbit/redaction",
-    "acceptsFormat": true
   },
   {
     "template": "/api/:version/internal/org_mover/cancel_maintenance",
@@ -10530,8 +10530,18 @@
     "dottedExample": "/api/v4/orbit/agent/commands/john.doe"
   },
   {
+    "template": "/api/:version/orbit/context",
+    "example": "/api/v4/orbit/context",
+    "acceptsFormat": true
+  },
+  {
     "template": "/api/:version/orbit/graph_status",
     "example": "/api/v4/orbit/graph_status",
+    "acceptsFormat": true
+  },
+  {
+    "template": "/api/:version/orbit/grep",
+    "example": "/api/v4/orbit/grep",
     "acceptsFormat": true
   },
   {
@@ -10558,11 +10568,6 @@
   {
     "template": "/api/:version/orbit/schema",
     "example": "/api/v4/orbit/schema",
-    "acceptsFormat": true
-  },
-  {
-    "template": "/api/:version/orbit/schema/dsl",
-    "example": "/api/v4/orbit/schema/dsl",
     "acceptsFormat": true
   },
   {

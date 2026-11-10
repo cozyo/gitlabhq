@@ -72,6 +72,47 @@ If no Cloud Connector token is available or the token is malformed, the endpoint
 > [!note]
 > A successful call to this endpoint is recorded as an `orbit_cloud_connector_token_issued` [audit event](../../user/compliance/audit_events.md), attributed to the Orbit indexer at the instance scope rather than to a direct user action.
 
+### Instance
+
+#### Fetch the instance identity and settings
+
+Use a GET request to retrieve the identity of the instance and the settings that Orbit needs.
+Orbit uses the identity to attribute its analytics events, and the settings to decide whether to send them.
+
+```plaintext
+GET /internal/orbit/instance
+```
+
+Example request:
+
+```shell
+curl --header "Gitlab-Orbit-Api-Request: <json-web-token>" "https://gitlab.example.com/api/v4/internal/orbit/instance"
+```
+
+Example response:
+
+```json
+{
+  "identity": {
+    "instance_id": "d4f5e6a7-1b2c-4d3e-8f9a-0b1c2d3e4f5a",
+    "unique_instance_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "host_name": "gitlab.example.com",
+    "instance_version": "18.6.0-ee"
+  },
+  "settings": {
+    "product_usage_data_enabled": true,
+    "service_ping_enabled": true,
+    "service_ping_generation_enabled": true,
+    "service_ping_optional_metrics_enabled": true
+  }
+}
+```
+
+The `identity` values are the same values that GitLab sends in the claims of Orbit user JSON web tokens.
+`product_usage_data_enabled` is the effective value of the product usage data setting, including the `GITLAB_PRODUCT_USAGE_DATA_ENABLED` environment variable.
+
+Fields are only added, never renamed or removed, so older Orbit versions keep working.
+
 ### Project
 
 #### Fetch project info

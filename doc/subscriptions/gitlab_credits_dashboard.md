@@ -78,7 +78,7 @@ The dashboard displays the following information:
 - **Total credit consumption**: Daily billed and non-billable credit consumption over all products, displayed as a stacked bar chart
 - **Usage by user**: Number of credits used by each user
 - **User drill-down view**: Individual usage events for each user, with links to session details for each credit-based feature
-- **Usage by product**: Number of credits used and percentage of total credits for credit-based features
+- **Usage by product**: Number of credits used (billed and non-billable) and percentage of total credit usage for credit-based features
 
 > [!note]
 > While [GitLab Secrets Manager](../ci/secrets/secrets_manager/_index.md) is in beta,
@@ -109,7 +109,7 @@ The chart displays the following non-billable usage series:
 | **Non-billable usage (Other)** | Usage that was not billed for any other reason. |
 
 The chart displays only the reasons for usage in the selected period.
-If non-billable usage data is temporarily unavailable, the chart displays billable usage only.
+If non-billable usage data is temporarily unavailable, the chart and the **Usage by product** tab display billable usage only.
 
 ## View the GitLab Credits dashboard
 
