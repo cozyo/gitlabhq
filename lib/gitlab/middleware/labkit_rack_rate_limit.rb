@@ -169,11 +169,15 @@ module Gitlab
             status: 429,
             matched: throttle_name_for(rule.name),
             rule: rule.name,
+            # Same keys as the legacy Rack_Attack line, so one saved search reads both.
+            # remote_ip is unconditional: counted_by holds the IP only for IP-keyed rules.
+            remote_ip: context[:ip],
+            path: context[:path],
+            method: context[:method],
             limit: info.resolved_limit,
             period_s: info.resolved_period,
             count: info.count.to_i,
-            counted_by: counted_by(rule, context),
-            applies_to: loggable_match(rule)
+            counted_by: counted_by(rule, context)
           }.merge(::Gitlab::Instrumentation::RateLimitState.payload)
         )
       end
@@ -201,12 +205,6 @@ module Gitlab
       # rules matched on, so it is the bucket labkit counted.
       def counted_by(rule, context)
         rule.characteristics.index_with { |characteristic| context[characteristic] }
-      end
-
-      # Route regexes run to kilobytes, so only the scalar conditions are logged by
-      # value. The rule name is enough to look the rest up.
-      def loggable_match(rule)
-        rule.match.transform_values { |value| value.is_a?(Regexp) ? '(pattern)' : value }
       end
 
       # The RateLimit-Name for a rule: the backing throttle's name (Entry#name), not

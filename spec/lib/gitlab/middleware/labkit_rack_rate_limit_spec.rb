@@ -13,7 +13,7 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
   let(:rule) do
     instance_double(
       Labkit::RateLimit::Rule, name: 'unauthenticated_web', action: :limit,
-      characteristics: [:ip], match: { web_or_frontend: true, requester_id: nil, path: %r{/some} }
+      characteristics: [:ip]
     )
   end
 
@@ -31,7 +31,7 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
   let(:plan_rule) do
     instance_double(
       Labkit::RateLimit::Rule, name: 'free_traffic_per_user', action: :limit,
-      characteristics: [:requester_type, :requester_id], match: { requester_plan: 'free' }
+      characteristics: [:requester_type, :requester_id]
     )
   end
 
@@ -218,13 +218,6 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
           )
         end
 
-        let(:allowing) do
-          instance_double(
-            Labkit::RateLimit::Result,
-            action: :allow, error?: false, rule: nil, evaluations: [], skipped?: false
-          )
-        end
-
         def blocked_info(count, limit = 100)
           instance_double(
             Labkit::RateLimit::Result::Info,
@@ -239,6 +232,9 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
               status: 429,
               matched: 'throttle_unauthenticated_web',
               rule: 'unauthenticated_web',
+              remote_ip: '1.2.3.4',
+              path: '/some/path',
+              method: 'GET',
               limit: 100,
               period_s: 3600,
               count: 101,
@@ -251,11 +247,45 @@ RSpec.describe Gitlab::Middleware::LabkitRackRateLimit, feature_category: :rate_
           middleware.call(Rack::MockRequest.env_for('/some/path', 'REMOTE_ADDR' => '1.2.3.4'))
         end
 
-        # A route regex runs to kilobytes, so it cannot go in a log line by value.
-        it 'logs scalar match conditions and elides patterns', :request_store do
-          expect(Gitlab::AuthLogger).to receive(:error).with(
-            a_hash_including(applies_to: { web_or_frontend: true, requester_id: nil, path: '(pattern)' })
+        it 'logs the request path without its query string', :request_store do
+          expect(Gitlab::AuthLogger).to receive(:error) do |payload|
+            expect(payload).to include(path: '/some/path', method: 'POST')
+            expect(payload.to_s).not_to include('secret')
+          end
+
+          middleware.call(
+            Rack::MockRequest.env_for(
+              '/some/path?private_token=secret', 'REMOTE_ADDR' => '1.2.3.4', 'REQUEST_METHOD' => 'POST'
+            )
           )
+        end
+
+        # counted_by holds the IP only for a rule keyed on it, so a rule keyed on
+        # the requester would otherwise leave the line with no address.
+        context 'when the rule counts by requester rather than by IP' do
+          let(:rule) do
+            instance_double(
+              Labkit::RateLimit::Rule, name: 'authenticated_api', action: :limit,
+              characteristics: [:requester_type, :requester_id]
+            )
+          end
+
+          it 'still logs the address the request came from', :request_store do
+            expect(Gitlab::AuthLogger).to receive(:error) do |payload|
+              expect(payload[:remote_ip]).to eq('1.2.3.4')
+              expect(payload[:counted_by]).not_to include(:ip)
+            end
+
+            middleware.call(Rack::MockRequest.env_for('/some/path', 'REMOTE_ADDR' => '1.2.3.4'))
+          end
+        end
+
+        # The conditions differ in shape from rule to rule, and Elasticsearch drops a line
+        # whose field shape differs from the index mapping. The rule name finds them.
+        it 'does not log the match conditions', :request_store do
+          expect(Gitlab::AuthLogger).to receive(:error) do |payload|
+            expect(payload).not_to include(:applies_to)
+          end
 
           middleware.call(env)
         end
