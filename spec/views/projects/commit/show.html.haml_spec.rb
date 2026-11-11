@@ -43,6 +43,24 @@ RSpec.describe 'projects/commit/show.html.haml', feature_category: :source_code_
     end
   end
 
+  describe 'pipelines tab badge' do
+    before do
+      create_list(:ci_pipeline, 2, project: project, sha: commit.sha)
+    end
+
+    it 'shows the number of pipelines for the commit' do
+      render
+
+      expect(rendered).to have_css('.js-pipelines-mr-count', text: '2')
+    end
+
+    it 'bounds the count query' do
+      recorder = ActiveRecord::QueryRecorder.new { render }
+
+      expect(recorder.log).to include(a_string_matching(/p_ci_pipelines.*LIMIT 1001/m))
+    end
+  end
+
   context 'in the context of a merge request' do
     let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
 
