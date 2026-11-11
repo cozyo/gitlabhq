@@ -2,6 +2,16 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.5.5 (2026-11-11)
+
+### Added (1 change)
+
+- [Reapply the Orbit feature backports on 19.5](https://gitlab.com/gitlab-org/gitlab/-/commit/3083ab1f40a4f21421e7eacbb5cf0194834603a3) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266665))
+
+### Fixed (1 change)
+
+- [Retry GCS default credentials after a latched metadata timeout](https://gitlab.com/gitlab-org/gitlab/-/commit/f313676fcff7133903f0298549375140073dddde) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/268853))
+
 ## 19.5.4 (2026-11-06)
 
 ### Fixed (5 changes)
