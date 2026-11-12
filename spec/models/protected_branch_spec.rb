@@ -594,14 +594,14 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         let_it_be(:protected_branch, freeze: false) { create(:protected_branch, project: project, name: "“jawn”") }
 
         before do
-          allow(described_class).to receive(:matching).and_call_original
+          allow(described_class).to receive(:matches_protection_rule?).and_call_original
 
           # the original call works and warms the cache
           described_class.protected?(project, protected_branch.name)
         end
 
         it 'correctly invalidates a cache' do
-          expect(described_class).to receive(:matching).with(protected_branch.name, protected_refs: anything).exactly(3).times.and_call_original
+          expect(described_class).to receive(:matches_protection_rule?).with(project, protected_branch.name).exactly(3).times.and_call_original
 
           create_params = { name: 'bar', merge_access_levels_attributes: [{ access_level: Gitlab::Access::DEVELOPER }] }
           branch = ProtectedBranches::CreateService.new(project, project.owner, create_params).execute
@@ -616,7 +616,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when project is updated' do
           it 'does not invalidate a cache' do
-            expect(described_class).not_to receive(:matching).with(protected_branch.name, protected_refs: anything)
+            expect(described_class).not_to receive(:matches_protection_rule?).with(project, protected_branch.name)
 
             project.touch
 
@@ -626,7 +626,7 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
 
         context 'when other project protected branch is updated' do
           it 'does not invalidate the current project cache' do
-            expect(described_class).not_to receive(:matching).with(protected_branch.name, protected_refs: anything)
+            expect(described_class).not_to receive(:matches_protection_rule?).with(project, protected_branch.name)
 
             another_project = create(:project)
             ProtectedBranches::CreateService.new(another_project, another_project.owner, name: 'bar').execute
@@ -636,9 +636,20 @@ RSpec.describe ProtectedBranch, feature_category: :source_code_management do
         end
 
         it 'correctly uses the cached version' do
-          expect(described_class).not_to receive(:matching)
+          expect(described_class).not_to receive(:matches_protection_rule?)
 
           expect(described_class.protected?(project, protected_branch.name)).to be(true)
+        end
+      end
+
+      context 'with skip_cache: true' do
+        it 'matches in Ruby without using the Redis cache' do
+          create(:protected_branch, project: project, name: "production/*")
+
+          expect(ProtectedBranches::CacheService).not_to receive(:new)
+
+          expect(described_class.protected?(project, 'production/some-branch', skip_cache: true)).to be(true)
+          expect(described_class.protected?(project, 'staging/some-branch', skip_cache: true)).to be(false)
         end
       end
     end

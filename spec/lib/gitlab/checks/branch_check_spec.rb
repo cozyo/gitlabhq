@@ -19,6 +19,14 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
       end
     end
 
+    describe 'protected branch cache' do
+      it 'bypasses the per-ref Redis cache' do
+        expect(ProtectedBranch).to receive(:protected?).with(project, 'master', skip_cache: true).and_return(false)
+
+        expect { subject.validate! }.not_to raise_error
+      end
+    end
+
     describe "prohibited branches check" do
       it "forbids SHA-1 values" do
         allow(subject).to receive(:branch_name).and_return("267208abfe40e546f5e847444276f7d43a39503e")
@@ -85,8 +93,8 @@ RSpec.describe Gitlab::Checks::BranchCheck, feature_category: :source_code_manag
 
     context 'protected branches check' do
       before do
-        allow(ProtectedBranch).to receive(:protected?).with(project, 'master').and_return(true)
-        allow(ProtectedBranch).to receive(:protected?).with(project, 'feature').and_return(true)
+        allow(ProtectedBranch).to receive(:protected?).with(project, 'master', any_args).and_return(true)
+        allow(ProtectedBranch).to receive(:protected?).with(project, 'feature', any_args).and_return(true)
       end
 
       it 'raises an error if the user is not allowed to do forced pushes to protected branches' do

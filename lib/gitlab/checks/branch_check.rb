@@ -54,7 +54,7 @@ module Gitlab
 
       def protected_branch_checks
         logger.log_timed(LOG_MESSAGES[:protected_branch_checks]) do
-          return unless ProtectedBranch.protected?(project, branch_name) # rubocop:disable Cop/AvoidReturnFromBlocks
+          return unless ProtectedBranch.protected?(project, branch_name, skip_cache: true) # rubocop:disable Cop/AvoidReturnFromBlocks -- early-exit the check method when the branch is not protected
 
           if forced_push? && !allow_force_push?
             raise GitAccess::ForbiddenError, ERROR_MESSAGES[:force_push_protected_branch]

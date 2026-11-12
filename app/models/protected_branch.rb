@@ -66,13 +66,24 @@ class ProtectedBranch < ApplicationRecord
   end
 
   # Check if branch name is marked as protected in the system
-  def self.protected?(project, ref_name)
+  def self.protected?(project, ref_name, skip_cache: false)
     return true if project.empty_repo? && project.default_branch_protected?
     return false if ref_name.blank?
 
+    # The Redis cache is keyed per ref name, so a bulk push touching many new
+    # refs costs one round trip per ref with no cache hits. There, match against
+    # the preloaded all_protected_branches in Ruby instead (as ProtectedTag does).
+    return matches_protection_rule?(project, ref_name) if skip_cache
+
     ProtectedBranches::CacheService.new(project).fetch(ref_name) do # rubocop: disable CodeReuse/ServiceClass
-      self.matching(ref_name, protected_refs: protected_refs(project)).present?
+      matches_protection_rule?(project, ref_name)
     end
+  end
+
+  # Returns whether any protected-branch rule matches the ref. Uses `any?` so it
+  # stops at the first match, rather than `matching` which collects every match.
+  def self.matches_protection_rule?(project, ref_name)
+    protected_refs(project).any? { |protected_ref| protected_ref.matches?(ref_name) }
   end
 
   def self.allow_force_push?(project, ref_name)
