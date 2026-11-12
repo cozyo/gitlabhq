@@ -1231,6 +1231,10 @@ response, configure GitLab to identify:
 Use the `admin_groups` setting to configure GitLab to identify which groups grant
 the user administrator access.
 
+GitLab checks `admin_groups` when a user signs in with SAML, and when they use SAML
+to re-authenticate for [Admin Mode](../administration/settings/sign_in_restrictions.md#admin-mode).
+If the user is no longer in an admin group, they lose administrator access and cannot enter Admin Mode.
+
 If the attribute specified in `groups_attribute` is incorrect or missing then users will lose their administrator access.
 
 Example configuration:

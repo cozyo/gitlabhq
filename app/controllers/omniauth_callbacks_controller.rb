@@ -530,6 +530,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     auth_user = build_auth_user(auth_user_class)
 
     return fail_admin_mode_invalid_credentials unless omniauth_identity_matches_current_user?
+    return fail_admin_mode_invalid_credentials unless admin_access_after_saml_sync?(auth_user)
 
     if current_user.two_factor_enabled? && !auth_user.bypass_two_factor?
       admin_mode_prompt_for_two_factor(current_user)
@@ -547,8 +548,17 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     current_user.matches_identity?(oauth['provider'], oauth['uid'])
   end
 
+  # Overridden in EE
+  def admin_access_after_saml_sync?(_auth_user)
+    true
+  end
+
   def fail_admin_mode_invalid_credentials
-    redirect_to new_admin_session_path, alert: _('Invalid login or password')
+    # Re-entry can revoke admin access, and the admin-only Admin Mode page would then 404. Load a fresh
+    # record because `current_user` holds the admin flag (and memoized access) from before the sync.
+    path = User.find(current_user.id).can_access_admin_area? ? new_admin_session_path : root_path
+
+    redirect_to path, alert: _('Invalid login or password')
   end
 
   def persist_accepted_terms_if_required(user)
