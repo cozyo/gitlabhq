@@ -25,6 +25,16 @@ module ClassForClassCache
   end
 end
 
+# Lets a subject define its own policy cache key when its `id` isn't unique across records.
+# TODO: remove once declarative_policy supports this natively: https://gitlab.com/gitlab-org/gitlab/-/work_items/635326
+module SubjectCacheKey
+  def subject_key(subject)
+    return subject.declarative_policy_subject_key if subject.respond_to?(:declarative_policy_subject_key)
+
+    super
+  end
+end
+
 DeclarativePolicy.configure do
   named_policy :global, ::GlobalPolicy
   named_policy :instance_admin_area, ::Authz::InstanceAdminAreaPolicy
@@ -32,3 +42,4 @@ DeclarativePolicy.configure do
 end
 
 DeclarativePolicy.prepend(ClassForClassCache)
+DeclarativePolicy::Cache.singleton_class.prepend(SubjectCacheKey)
