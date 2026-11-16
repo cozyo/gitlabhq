@@ -4,8 +4,6 @@ module Gitlab
   module Graphql
     # Redacts a query's variables and document before either reaches graphql_json.log.
     module LogSanitizer
-      MUTATION_REGEXP = /^mutation/
-
       def self.variables(variables, operation_name)
         filtered = ActiveSupport::ParameterFilter
           .new(::Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer::FILTER_PARAMETERS)
@@ -15,10 +13,22 @@ module Gitlab
       end
 
       def self.query_string(query)
-        return query.query_string unless MUTATION_REGEXP.match?(query.query_string)
+        # query.document is already parsed and memoized by graphql-ruby
+        return query.query_string unless contains_mutation?(query.document)
 
         query.sanitized_query_string
       end
+
+      # A document can contain several operations and is logged whole, so check
+      # every operation, not just the selected one.
+      def self.contains_mutation?(document)
+        return true if document.nil? # ensures unparseable queries are also redacted
+
+        document.definitions.any? do |definition|
+          definition.is_a?(GraphQL::Language::Nodes::OperationDefinition) && definition.operation_type == 'mutation'
+        end
+      end
+      private_class_method :contains_mutation?
     end
   end
 end

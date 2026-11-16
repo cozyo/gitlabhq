@@ -9,9 +9,11 @@ RSpec.describe Gitlab::Graphql::Timeout do
 
   it 'sends the error to our GraphQL logger with the variables and mutation document redacted', :aggregate_failures do
     field = double(path: 'parent_type.field')
+    query_string = 'mutation { createNote(input: { body: "top-secret" }) { errors } }'
     query = instance_double(
       GraphQL::Query,
-      query_string: 'mutation { createNote(input: { body: "top-secret" }) { errors } }',
+      query_string: query_string,
+      document: GraphQL.parse(query_string),
       sanitized_query_string: 'mutation { createNote(input: { body: "[REDACTED]" }) { errors } }',
       provided_variables: { 'input' => { 'body' => 'top-secret', 'url' => 'https://robot:pw@up.test' } },
       operation_name: nil

@@ -39,6 +39,15 @@ RSpec.describe 'mcp scope route restriction', feature_category: :mcp_server do
 
       expect(response).to have_gitlab_http_status(:ok)
     end
+
+    it 'refuses a quick action in the description', :aggregate_failures do
+      put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}", personal_access_token: mcp_token),
+        params: { description: "text\n/merge" }
+
+      expect(response).to have_gitlab_http_status(:forbidden)
+      expect(json_response['message']).to include('cannot be used with AI workflows')
+      expect(merge_request.reload).to be_opened
+    end
   end
 
   # Merging bypasses review requirements, and this route is not an mcp tool, so an

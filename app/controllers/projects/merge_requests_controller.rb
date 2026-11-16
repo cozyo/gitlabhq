@@ -219,7 +219,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
 
   def coverage_reports
     if @merge_request.has_coverage_reports?
-      reports_response(@merge_request.find_coverage_reports)
+      reports_response(@merge_request.find_coverage_reports(current_user))
     else
       head :no_content
     end
@@ -227,7 +227,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
 
   # documented in doc/development/rails_endpoints/index.md
   def codequality_mr_diff_reports
-    reports_response(@merge_request.find_codequality_mr_diff_reports, head_pipeline)
+    reports_response(@merge_request.find_codequality_mr_diff_reports(current_user), head_pipeline)
   end
 
   # documented in doc/development/rails_endpoints/index.md
@@ -241,7 +241,7 @@ class Projects::MergeRequestsController < Projects::MergeRequests::ApplicationCo
 
   def exposed_artifacts
     if @merge_request.has_exposed_artifacts?
-      reports_response(@merge_request.find_exposed_artifacts)
+      reports_response(@merge_request.find_exposed_artifacts(current_user))
     else
       head :no_content
     end
