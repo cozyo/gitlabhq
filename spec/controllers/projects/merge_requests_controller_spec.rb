@@ -1145,6 +1145,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     before do
       allow_any_instance_of(MergeRequest)
         .to receive(:find_exposed_artifacts)
+        .with(user)
         .and_return(report)
 
       allow_any_instance_of(MergeRequest)
@@ -1281,6 +1282,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     before do
       allow_any_instance_of(MergeRequest)
         .to receive(:find_coverage_reports)
+        .with(user)
         .and_return(report)
 
       allow_any_instance_of(MergeRequest)
@@ -1402,6 +1404,7 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :code_review
     before do
       allow_any_instance_of(MergeRequest)
         .to receive(:find_codequality_mr_diff_reports)
+        .with(user)
         .and_return(report)
 
       allow_any_instance_of(MergeRequest)
