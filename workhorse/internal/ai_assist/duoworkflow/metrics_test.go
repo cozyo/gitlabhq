@@ -14,7 +14,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
 	"google.golang.org/grpc/codes"
@@ -94,11 +93,8 @@ func setupHandlerWithGRPC(t *testing.T, grpcServer *testServer) http.Handler {
 		}
 	}`, grpcServer.Addr)
 
-	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", api.ResponseContentType)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write([]byte(responseBody))
-		assert.NoError(t, err)
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeRailsAnswer(t, w, r, responseBody)
 	}))
 	t.Cleanup(apiServer.Close)
 
@@ -113,8 +109,10 @@ func TestConnectionsOpen(t *testing.T) {
 	testhelper.ConfigureSecret()
 
 	grpcServer := setupTestServer(t)
+	started := make(chan struct{})
 	released := make(chan struct{})
 	grpcServer.execWorkflowHandler = func(_ pb.DuoWorkflow_ExecuteWorkflowServer) error {
+		close(started)
 		<-released
 		return nil
 	}
@@ -132,6 +130,24 @@ func TestConnectionsOpen(t *testing.T) {
 		return openWebSocketConns() == before+1
 	}, 5*time.Second, time.Millisecond,
 		"connectionsOpen should increment while a connection is open")
+
+	// The runner only starts once the client sends its StartRequest.
+	payload, err := marshaler.Marshal(&pb.ClientEvent{
+		Response: &pb.ClientEvent_StartRequest{
+			StartRequest: &pb.StartWorkflowRequest{WorkflowID: "1", Goal: "test goal"},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, conn.WriteMessage(websocket.TextMessage, payload))
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the runner did not open a Duo Workflow Service stream")
+	}
+	require.Eventually(t, func() bool {
+		return openWebSocketConns() == before+1
+	}, 5*time.Second, time.Millisecond,
+		"connectionsOpen should count the runner once it takes over")
 
 	close(released)
 	require.NoError(t, conn.Close())

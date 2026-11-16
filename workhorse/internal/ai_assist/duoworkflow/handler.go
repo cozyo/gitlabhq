@@ -28,7 +28,7 @@ type Handler struct {
 	backend               http.Handler
 	relativeURLRoot       string
 	upgrader              websocket.Upgrader
-	runners               sync.Map // map[*runner]bool
+	runners               sync.Map // map[shutdown.GracefulCloser]bool: runners and connections waiting to start
 	stopWorkflowTimeout   time.Duration
 	trustedForwardedHosts []string
 }
@@ -57,7 +57,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	var runners []shutdown.GracefulCloser
 
 	h.runners.Range(func(key, _ interface{}) bool {
-		if r, ok := key.(*runner); ok {
+		if r, ok := key.(shutdown.GracefulCloser); ok {
 			runners = append(runners, r)
 		}
 		return true
@@ -121,7 +121,48 @@ func (h *Handler) Build() http.Handler {
 }
 
 func (h *Handler) handleWebSocketConnection(w http.ResponseWriter, r *http.Request, conn *websocket.Conn, duoWorkflowConfig *api.DuoWorkflow) {
-	runner, err := h.createRunner(newWsManager(conn), duoWorkflowConfig, r)
+	ws := newWsManager(conn)
+
+	// Track the connection while it waits for its StartRequest the way the
+	// runner is tracked once registered: in connectionsOpen and for shutdown.
+	waiter := &waitingConnection{client: ws, req: r}
+	openConnections := connectionsOpen.WithLabelValues(transportWebSocket)
+	h.runners.Store(waiter, true)
+	openConnections.Inc()
+	client, duoWorkflowConfig, err := h.bindToStartRequest(r, ws, duoWorkflowConfig)
+	openConnections.Dec()
+	h.runners.Delete(waiter)
+
+	switch {
+	case errors.Is(err, errClientGoneBeforeStart):
+		log.WithRequest(r).Info("duo workflow client disconnected before starting")
+		_ = ws.Close()
+		return
+	case errors.Is(err, errFirstEventUnreadable):
+		logConnectionError(r, transportWebSocket, errorStageRequestBody, err)
+		_ = ws.Close()
+		return
+	case errors.Is(err, errWorkflowBindingRefused):
+		log.WithRequest(r).WithError(err).Info("duo workflow connection refused for the requested workflow")
+		_ = ws.SendInvalidRequest("workflow not found")
+		_ = ws.Close()
+		return
+	case errors.Is(err, errWorkflowBindingUnavailable):
+		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
+		_ = ws.SendGoingAway(closeReasonRailsUnavailable)
+		_ = ws.Close()
+		return
+	case err != nil:
+		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
+		h.handleInitializationError(w, r, conn, err)
+		return
+	case ws.closed.Load():
+		// A shutdown already told the client to reconnect while it was binding.
+		_ = ws.Close()
+		return
+	}
+
+	runner, err := h.createRunner(client, duoWorkflowConfig, r)
 	if err != nil {
 		logConnectionError(r, transportWebSocket, errorStageInitialization, err)
 		h.handleInitializationError(w, r, conn, err)

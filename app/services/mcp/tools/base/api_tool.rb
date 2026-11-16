@@ -94,6 +94,7 @@ module Mcp
           decode_container_arguments!(args)
           request.env[Grape::Env::GRAPE_ROUTING_ARGS].merge!(args)
           request.env[Rack::REQUEST_METHOD] = route.request_method
+          request.env[::Gitlab::Auth::ScopeValidator::MCP_TOOL_CALL_ENV_KEY] = true
 
           original_format = request.env['api.format']
           begin
